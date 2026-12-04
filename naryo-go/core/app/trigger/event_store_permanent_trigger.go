@@ -3,10 +3,10 @@ package trigger
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	appstore "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/store"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	appstore "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store/feature"
 )
 
 // EventStorePermanentTrigger persists every event it processes through the
@@ -37,11 +37,9 @@ func NewEventStorePermanentTrigger[B event.BlockEvent, T event.TransactionEvent,
 	}
 }
 
-// Process saves e through the store matching its concrete kind. Any error
-// from the store is returned as-is: the Dispatcher that invoked Process
-// logs it and isolates it from every other registered Trigger.
+// Process saves e through the store matching its concrete kind.
 func (t *EventStorePermanentTrigger[B, T, C]) Process(ctx context.Context, e event.Event) error {
-	eventFeatureConfig, err := getStoreFeatureConfigFromConfigManager[*feature.EventConfiguration](ctx, t.storeConfigmanager, feature.TypeEvent, e.NodeID())
+	eventFeatureConfig, err := configurationmanager.StoreFeature[*feature.EventConfiguration](ctx, t.storeConfigmanager, feature.TypeEvent, e.NodeID())
 	if err != nil || eventFeatureConfig == nil {
 		return err
 	}

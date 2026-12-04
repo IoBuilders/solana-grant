@@ -1,6 +1,6 @@
 package solanadecoder
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // decodeReallocate decodes Reallocate: accounts = [Account, Payer,
 // SystemProgram, Owner(+ optional multisig signers)], data = extensionTypes

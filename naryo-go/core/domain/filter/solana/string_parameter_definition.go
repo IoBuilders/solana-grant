@@ -1,6 +1,6 @@
 package solana
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // StringParameterDefinition declares a string-typed field (Anchor's string
 // IDL type) — a Borsh u32 length prefix followed by UTF-8 bytes, no further

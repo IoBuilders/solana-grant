@@ -3,12 +3,12 @@ package eventstorepersistence
 import (
 	"slices"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func FromSolanaTransactionDomain(t event.SolanaTransaction) (*SolanaBlockTransaction, error) {
-	instructions := make([]SolanaBlockInstruction, 0, len(t.Instructions))
-	for index, instruction := range t.Instructions {
+	instructions := make([]SolanaBlockInstruction, 0, len(t.Instructions()))
+	for index, instruction := range t.Instructions() {
 		accounts := make([]SolanaBlockInstructionAccount, 0, len(instruction.Accounts))
 		for accountIndex, address := range instruction.Accounts {
 			accounts = append(accounts, SolanaBlockInstructionAccount{
@@ -26,21 +26,21 @@ func FromSolanaTransactionDomain(t event.SolanaTransaction) (*SolanaBlockTransac
 		})
 	}
 
-	accounts := make([]SolanaBlockTransactionAccount, 0, len(t.Accounts))
-	for index, address := range t.Accounts {
+	accounts := make([]SolanaBlockTransactionAccount, 0, len(t.Accounts()))
+	for index, address := range t.Accounts() {
 		accounts = append(accounts, SolanaBlockTransactionAccount{Index: index, Address: address})
 	}
 
-	logs := make([]SolanaBlockTransactionLog, 0, len(t.Logs))
-	for index, message := range t.Logs {
+	logs := make([]SolanaBlockTransactionLog, 0, len(t.Logs()))
+	for index, message := range t.Logs() {
 		logs = append(logs, SolanaBlockTransactionLog{Index: index, Message: message})
 	}
 
 	return &SolanaBlockTransaction{
 		TransactionID: t.Id(),
 		NodeID:        t.NodeID(),
-		Err:           t.Err,
-		Slot:          t.Slot,
+		Err:           t.Err(),
+		Slot:          t.Slot(),
 		Instructions:  instructions,
 		Accounts:      accounts,
 		Logs:          logs,
@@ -73,6 +73,7 @@ func ToSolanaTransactionDomain(m SolanaBlockTransaction) (event.SolanaTransactio
 			Data:      instruction.Data,
 			Accounts:  instructionAccounts,
 			Inner:     instruction.Inner,
+			Index:     instruction.Index,
 		})
 	}
 

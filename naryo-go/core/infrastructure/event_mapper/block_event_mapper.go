@@ -3,14 +3,15 @@ package eventmapper
 import (
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 type BlockEventPayload struct {
+	ID                    uuid.UUID `json:"id"`
 	NodeID                uuid.UUID `json:"nodeId"`
-	Slot                  uint64    `json:"slot"`
+	Slot                  uint64    `json:"slot,string"`
 	Blockhash             string    `json:"blockhash"`
-	BlockTime             *int64    `json:"blockTime,omitempty"`
+	BlockTime             *int64    `json:"blockTime,omitempty,string"`
 	TransactionSignatures []string  `json:"transactionSignatures"`
 }
 
@@ -22,10 +23,11 @@ func MapBlockEvent(e event.SolanaBlockEvent) BlockEventPayload {
 	}
 
 	return BlockEventPayload{
+		ID:                    e.EventID(),
 		NodeID:                e.NodeID(),
-		Slot:                  e.Slot,
-		Blockhash:             e.Blockhash,
-		BlockTime:             e.BlockTime,
+		Slot:                  e.Slot(),
+		Blockhash:             e.Blockhash(),
+		BlockTime:             e.BlockTime(),
 		TransactionSignatures: signatures,
 	}
 }

@@ -1,6 +1,6 @@
 package solana
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // BytesParameterDefinition declares a dynamically-sized byte array field
 // (Anchor's bytes IDL type) — a Borsh u32 length prefix followed by raw

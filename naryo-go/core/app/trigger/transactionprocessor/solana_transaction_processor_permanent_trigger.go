@@ -2,19 +2,25 @@ package transactionprocessor
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/dispatch"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/logging"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/trigger"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"github.com/google/uuid"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/dispatch"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/logging"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/observability/metrics"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/trigger"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // SolanaTransactionProcessorPermanentTrigger is the Solana
 // TransactionProcessorPermanentTrigger: for every transaction in a
-// processed BlockEvent, it dispatches the transaction once for every active
-// TransactionFilter that matches it. It ignores every other event.Event.
+// processed BlockEvent, it dispatches the transaction once if any active
+// TransactionFilter matches it. It ignores every other event.Event.
 // Before dispatch, a failed transaction is decorated with its
 // DecodedError result so that every consumer of the dispatched event --
 // not just one broadcaster type -- receives the decoded reason.
@@ -23,6 +29,7 @@ type SolanaTransactionProcessorPermanentTrigger struct {
 
 	dispatcher      dispatch.Dispatcher
 	registryManager configurationmanager.ProgramErrorRegistryConfigurationManager
+	metricsRegistry *metrics.Registry
 }
 
 // NewSolanaTransactionProcessorPermanentTrigger builds a
@@ -32,77 +39,108 @@ func NewSolanaTransactionProcessorPermanentTrigger(
 	filterManager configurationmanager.FilterConfigurationManager,
 	dispatcher dispatch.Dispatcher,
 	registryManager configurationmanager.ProgramErrorRegistryConfigurationManager,
+	metricsRegistry *metrics.Registry,
 ) *SolanaTransactionProcessorPermanentTrigger {
 	return &SolanaTransactionProcessorPermanentTrigger{
 		TransactionProcessorPermanentTrigger: TransactionProcessorPermanentTrigger{filterManager: filterManager},
 		dispatcher:                           dispatcher,
 		registryManager:                      registryManager,
+		metricsRegistry:                      metricsRegistry,
 	}
 }
 
-// Process dispatches every transaction in e once per active
-// TransactionFilter that matches it. Process is only ever called with a
-// BlockEvent, since Supports rejects every other event.Event.
+// Process dispatches every transaction in e that matches at least one
+// active TransactionFilter, once.
 func (t *SolanaTransactionProcessorPermanentTrigger) Process(ctx context.Context, e event.Event) error {
-	blockEvent, ok := e.(event.BlockEvent)
-	if !ok {
+	return t.process(ctx, e, t.processTransaction)
+}
+
+// Supports reports whether e is a BlockEvent or RawTranasactionEvent.
+func (t *SolanaTransactionProcessorPermanentTrigger) Supports(e event.Event) bool {
+	switch e.(type) {
+	case event.SolanaBlockEvent, event.SolanaRawTransactionEvent:
+		return true
+	default:
+		return false
+	}
+}
+
+// processTransaction dispatches the SolanaTransactionEvent built from tx
+// once if any of filters matches it, however many do: the dispatched event
+// carries no filter, so a copy per matching filter would only duplicate the
+// same broadcast and store write (Java Naryo dispatches once per filter;
+// this intentionally doesn't). A failed transaction is decorated with its
+// decoded reason (see decodeError) before dispatch; if the program error
+// registry fails to load, nothing is dispatched and the error is returned. tx
+// that doesn't assert to a SolanaTransaction (i.e. isn't Solana) is never
+// dispatched.
+func (t *SolanaTransactionProcessorPermanentTrigger) processTransaction(ctx context.Context, tx event.BlockTransaction, filters []*filter.TransactionFilter) error {
+	var solanaTx event.SolanaTransaction
+	switch v := tx.(type) {
+	case event.SolanaTransaction:
+		solanaTx = v
+	case event.SolanaRawTransactionEvent:
+		solanaTx = v.SolanaTransaction
+	default:
+		return nil
+	}
+	matches := slices.ContainsFunc(filters, func(f *filter.TransactionFilter) bool {
+		return f.Matches(solanaTx)
+	})
+	if !matches {
 		return nil
 	}
 
-	return t.process(ctx, blockEvent, t.processTransaction)
-}
-
-// Supports reports whether e is a BlockEvent.
-func (t *SolanaTransactionProcessorPermanentTrigger) Supports(e event.Event) bool {
-	_, ok := e.(event.BlockEvent)
-	return ok
-}
-
-// processTransaction dispatches the SolanaTransactionEvent built from tx
-// once for every filter that matches it.
-// A failed transaction is decorated with its decoded reason (see
-// decodeError) before dispatch; the decoration never blocks or skips
-// dispatch, it just falls back to the undecorated tx.
-
-// processTransaction dispatches the SolanaTransactionEvent built from tx
-// once for every filter that matches it. tx that doesn't assert to a
-// SolanaTransaction (i.e. isn't Solana) is never dispatched.
-func (t *SolanaTransactionProcessorPermanentTrigger) processTransaction(ctx context.Context, tx event.BlockTransaction, filters []*filter.TransactionFilter) {
-	solanaTx, ok := tx.(event.SolanaTransaction)
-	if !ok {
-		return
+	decorated, err := t.decodeError(ctx, solanaTx.ToSolanaTransactionEvent())
+	if err != nil {
+		return err
 	}
-
-	dispatchTx := t.decodeError(ctx, solanaTx.ToSolanaTransactionEvent())
-	for _, f := range filters {
-		if !f.Matches(tx) {
-			continue
-		}
-		t.dispatcher.Dispatch(ctx, dispatchTx)
+	err = t.dispatcher.Dispatch(ctx, decorated)
+	if err == nil {
+		t.registerMetric(ctx, decorated.NodeID(), !decorated.HasError())
 	}
+	return err
 }
 
 // decodeError returns tx decorated with its DecodedError result when tx is
 // a failed SolanaTransactionEvent, or tx unchanged otherwise -- including
-// when the registry fails to load or DecodedError finds nothing to report.
-// Decoding never blocks or fails dispatch.
-func (t *SolanaTransactionProcessorPermanentTrigger) decodeError(ctx context.Context, tx event.TransactionEvent) event.TransactionEvent {
+// when DecodedError finds nothing to report. A failure to load the program
+// error registry is returned.
+func (t *SolanaTransactionProcessorPermanentTrigger) decodeError(ctx context.Context, tx event.TransactionEvent) (event.TransactionEvent, error) {
 	solanaTx, ok := tx.(event.SolanaTransactionEvent)
 	if !ok || !solanaTx.HasError() {
-		return tx
+		return tx, nil
 	}
 
 	registry, err := t.registryManager.Load(ctx)
 	if err != nil {
-		logging.ErrorWithCtx(ctx, "failed to load program error registry", "error", err)
-		return tx
+		return nil, fmt.Errorf(
+			"solana transaction processor trigger: failed to load program error registry for transaction %s: %w",
+			solanaTx.Signature(), err,
+		)
 	}
 
 	reason, ok := solanaTx.DecodedError(registry)
 	if !ok {
-		return tx
+		return tx, nil
 	}
-	return solanaTx.WithDecodedReason(reason)
+	return solanaTx.WithDecodedReason(reason), nil
+}
+
+func (t *SolanaTransactionProcessorPermanentTrigger) registerMetric(ctx context.Context, nodeID uuid.UUID, success bool) {
+	if t.metricsRegistry != nil {
+		counter, errCounter := t.metricsRegistry.GetCounter(metrics.EventsMetricCounter)
+
+		if errCounter != nil {
+			logging.WarnWithCtx(ctx, "error on getting metric from registry", "error", errCounter, metrics.EventNameAttr, "Transaction", "success", success)
+		} else {
+			counter.Add(ctx, 1, metric.WithAttributes(
+				attribute.String(metrics.EventNameAttr, "Transaction"),
+				attribute.String(metrics.NodeIDAttr, nodeID.String()),
+				attribute.Bool(metrics.SuccessAttr, success),
+			))
+		}
+	}
 }
 
 var _ trigger.PermanentTrigger = (*SolanaTransactionProcessorPermanentTrigger)(nil)

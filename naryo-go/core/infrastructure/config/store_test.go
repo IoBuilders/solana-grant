@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store/feature"
 )
 
 const testNodeID = "00000000-0000-0000-0000-000000000001"
@@ -28,8 +28,6 @@ func fullStoreProperties() *StoreProperties {
 					{Type: "TRANSACTION", Destination: "transactions"},
 				},
 			},
-			{Type: "FILTER_SYNC", Destination: "filters"},
-			{Type: "LATEST_BLOCK", Destination: "latest_blocks"},
 		},
 	}
 }
@@ -54,18 +52,6 @@ func TestStoreProperties_Map_Active(t *testing.T) {
 	target, found := eventConfiguration.Target(feature.TargetTypeTransaction)
 	require.True(t, found)
 	assert.Equal(t, feature.Destination("transactions"), target.Destination())
-
-	filterFeature, found := active.Feature(feature.TypeFilterSync)
-	require.True(t, found)
-	filterConfiguration, ok := filterFeature.(*feature.FilterSyncConfiguration)
-	require.True(t, ok)
-	assert.Equal(t, feature.Destination("filters"), filterConfiguration.Destination())
-
-	latestBlockFeature, found := active.Feature(feature.TypeLatestBlock)
-	require.True(t, found)
-	latestBlockFeatureConfiguration, ok := latestBlockFeature.(*feature.LatestBlockConfiguration)
-	require.True(t, ok)
-	assert.Equal(t, feature.Destination("latest_blocks"), latestBlockFeatureConfiguration.Destination())
 }
 
 // The file may use either case; the domain constants are upper case.
@@ -158,8 +144,8 @@ func TestStoreProperties_Map_Errors(t *testing.T) {
 	t.Run("DuplicateFeature", func(t *testing.T) {
 		properties := fullStoreProperties()
 		properties.Features = []*StoreFeatureProperties{
-			{Type: "FILTER_SYNC", Destination: "a"},
-			{Type: "FILTER_SYNC", Destination: "b"},
+			{Type: "EVENT", Targets: []*StoreTargetProperties{{Type: "TRANSACTION"}}},
+			{Type: "EVENT", Targets: []*StoreTargetProperties{{Type: "TRANSACTION"}}},
 		}
 		_, err := properties.Map()
 		assert.ErrorContains(t, err, "duplicate feature")
@@ -183,8 +169,6 @@ func TestStoreProperties_Map_DestinationIsOptional(t *testing.T) {
 	properties := fullStoreProperties()
 	properties.Features = []*StoreFeatureProperties{
 		{Type: "EVENT", Targets: []*StoreTargetProperties{{Type: "TRANSACTION"}}},
-		{Type: "FILTER_SYNC"},
-		{Type: "LATEST_BLOCK"},
 	}
 
 	configuration, err := properties.Map()
@@ -198,14 +182,6 @@ func TestStoreProperties_Map_DestinationIsOptional(t *testing.T) {
 	target, found := eventFeature.(*feature.EventConfiguration).Target(feature.TargetTypeTransaction)
 	require.True(t, found)
 	assert.Empty(t, target.Destination())
-
-	filterFeature, found := active.Feature(feature.TypeFilterSync)
-	require.True(t, found)
-	assert.Empty(t, filterFeature.(*feature.FilterSyncConfiguration).Destination())
-
-	latestBlockFeature, found := active.Feature(feature.TypeLatestBlock)
-	require.True(t, found)
-	assert.Empty(t, latestBlockFeature.(*feature.LatestBlockConfiguration).Destination())
 }
 
 func TestEnvStoreSourceProvider_Load(t *testing.T) {

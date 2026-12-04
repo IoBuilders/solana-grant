@@ -4,9 +4,9 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
 )
 
 type BroadcastingProperties struct {

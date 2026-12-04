@@ -1,0 +1,20 @@
+.idea
+.idea/
+.vscode/
+/main
+__debug*
+postman/*.html
+/node_modules
+package-lock.json
+
+# CI-generated build/test artifacts (see .gitlab-ci.yml)
+.go/
+.go-build/
+.cache/
+.npm/
+reports/
+*.out
+coverage-*.html
+
+# Claude Code architect skill's planning artifact (regenerated per task, not meant to be committed)
+.claude/current-plan.md

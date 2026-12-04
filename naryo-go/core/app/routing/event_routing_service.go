@@ -6,15 +6,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // EventRoutingService is the default Router. It keeps in-memory snapshots of
-// Broadcasters and Filters — loaded from a BroadcasterConfigurationManager
+// Broadcasters — loaded from a BroadcasterConfigurationManager
 // and a FilterConfigurationManager — and matches incoming events against
 // them: by Broadcaster Target type for BLOCK/TRANSACTION/CONTRACT_EVENT/ALL
 // targets, and, for CONTRACT events, by EventFilter match for FilterTarget
@@ -22,7 +22,6 @@ import (
 type EventRoutingService struct {
 	mu                 sync.RWMutex
 	broadcasters       []*broadcaster.Broadcaster
-	filters            []filter.Filter
 	broadcasterManager configurationmanager.BroadcasterConfigurationManager
 	filterManager      configurationmanager.FilterConfigurationManager
 }
@@ -37,21 +36,16 @@ func NewEventRoutingService(
 	return &EventRoutingService{broadcasterManager: broadcasterManager, filterManager: filterManager}
 }
 
-// Reload replaces the in-memory Broadcaster and Filter snapshots with the
+// Reload replaces the in-memory Broadcaster snapshot with the
 // current output of their respective configuration managers.
 func (s *EventRoutingService) Reload(ctx context.Context) error {
 	broadcasters, err := s.broadcasterManager.Load(ctx)
 	if err != nil {
 		return err
 	}
-	filters, err := s.filterManager.Load(ctx)
-	if err != nil {
-		return err
-	}
 
 	s.mu.Lock()
 	s.broadcasters = broadcasters
-	s.filters = filters
 	s.mu.Unlock()
 	return nil
 }
@@ -60,8 +54,12 @@ func (s *EventRoutingService) Reload(ctx context.Context) error {
 // Target.Type() corresponds to e's event type, plus every AllTarget
 // broadcaster. For a CONTRACT event, it additionally returns every
 // FilterTarget broadcaster whose EventFilter matches e.
-func (s *EventRoutingService) Match(_ context.Context, e event.Event) ([]*broadcaster.Broadcaster, error) {
-	broadcasters, filters := s.snapshot()
+func (s *EventRoutingService) Match(ctx context.Context, e event.Event) ([]*broadcaster.Broadcaster, error) {
+	broadcasters := s.snapshot()
+	filters, err := s.filterManager.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var matched = make([]*broadcaster.Broadcaster, 0)
 
 	wanted, ok := targetTypeFor(e.EventType())
@@ -128,22 +126,20 @@ func targetTypeFor(t event.Type) (target.Type, bool) {
 		return target.TypeTransaction, true
 	case event.TypeContract:
 		return target.TypeContractEvent, true
-	case event.TypeSlot:
+	case event.TypeSlot, event.TypeRawTransaction:
 		return "", false
 	default:
 		return "", false
 	}
 }
 
-func (s *EventRoutingService) snapshot() ([]*broadcaster.Broadcaster, []filter.Filter) {
+func (s *EventRoutingService) snapshot() []*broadcaster.Broadcaster {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	broadcasters := make([]*broadcaster.Broadcaster, len(s.broadcasters))
 	copy(broadcasters, s.broadcasters)
-	filters := make([]filter.Filter, len(s.filters))
-	copy(filters, s.filters)
-	return broadcasters, filters
+	return broadcasters
 }
 
 var _ Router = (*EventRoutingService)(nil)

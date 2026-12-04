@@ -39,9 +39,10 @@ func TestIdentifierType_IsValid(t *testing.T) {
 }
 
 func TestTransactionStatus_IsValid(t *testing.T) {
+	assert.True(t, TransactionStatusSuccess.IsValid())
 	assert.True(t, TransactionStatusFailed.IsValid())
-	assert.True(t, TransactionStatusConfirmed.IsValid())
-	assert.True(t, TransactionStatusUnconfirmed.IsValid())
+	assert.False(t, TransactionStatus("CONFIRMED").IsValid())
+	assert.False(t, TransactionStatus("UNCONFIRMED").IsValid())
 	assert.False(t, TransactionStatus("PENDING").IsValid())
 	assert.False(t, TransactionStatus("").IsValid())
 }

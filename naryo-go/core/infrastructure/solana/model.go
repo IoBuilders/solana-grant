@@ -1,18 +1,24 @@
 package solana
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/mr-tron/base58"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/block"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/block"
 )
 
-// rpcBlock is the getBlock result shape for encoding=jsonParsed, rewards=false.
+// rpcBlock is the getBlock result shape for encoding=json, rewards=false.
+//
+// encoding=json (not jsonParsed) is what keeps every instruction decodable:
+// jsonParsed replaces the instructions of programs the node recognizes (the
+// SPL Token programs among them) with a parsed summary carrying neither the
+// raw instruction data nor the instruction's ordered account list, both of
+// which the decoders need. With encoding=json every instruction, top-level
+// or inner, arrives compiled: raw base58 data plus indices into the
+// transaction's account keys.
 type rpcBlock struct {
 	BlockHeight       *uint64          `json:"blockHeight"`
 	BlockTime         *int64           `json:"blockTime"`
@@ -32,15 +38,12 @@ type rpcTransactionEnvelope struct {
 	Message    rpcTransactionMsg `json:"message"`
 }
 
+// rpcTransactionMsg is a transaction message. AccountKeys only lists the
+// keys stored in the message itself: a versioned transaction's keys loaded
+// from address lookup tables are in rpcTransactionMeta.LoadedAddresses.
 type rpcTransactionMsg struct {
-	AccountKeys  []rpcAccountKey  `json:"accountKeys"`
+	AccountKeys  []string         `json:"accountKeys"`
 	Instructions []rpcInstruction `json:"instructions"`
-}
-
-// rpcAccountKey is one accountKeys entry in the jsonParsed message format
-// (an object, unlike the plain pubkey strings of the json/base64 formats).
-type rpcAccountKey struct {
-	Pubkey string `json:"pubkey"`
 }
 
 type rpcTransactionMeta struct {
@@ -48,34 +51,27 @@ type rpcTransactionMeta struct {
 	// otherwise an error object whose shape depends on the failure. Unlike
 	// unmarshalling into a pointer, json.RawMessage captures "null" verbatim
 	// rather than leaving the field nil, so toDomain checks for it explicitly.
-	Err               json.RawMessage    `json:"err"`
-	LogMessages       []string           `json:"logMessages"`
-	InnerInstructions []innerInstruction `json:"innerInstructions"`
+	Err               json.RawMessage     `json:"err"`
+	LogMessages       []string            `json:"logMessages"`
+	InnerInstructions []innerInstruction  `json:"innerInstructions"`
+	LoadedAddresses   *rpcLoadedAddresses `json:"loadedAddresses"`
 }
 
-// rpcInstruction is one instruction in the jsonParsed message format, which
-// takes one of two shapes depending on whether the program is recognized:
-//   - ParsedInstruction (recognized program): Parsed is set, Data/Accounts are not.
-//   - PartiallyDecodedInstruction (unrecognized program): Data/Accounts are
-//     set, Parsed is not.
+// rpcLoadedAddresses are the account keys a versioned transaction loads
+// from address lookup tables. Instruction account indices address them
+// after the message's own AccountKeys: writable ones first, then readonly.
+type rpcLoadedAddresses struct {
+	Writable []string `json:"writable"`
+	Readonly []string `json:"readonly"`
+}
+
+// rpcInstruction is one compiled instruction: its program and accounts are
+// indices into the transaction's account keys (see accountKeys), and Data
+// is the raw instruction data, base58-encoded.
 type rpcInstruction struct {
-	ProgramID string                `json:"programId"`
-	Parsed    *rpcParsedInstruction `json:"parsed"`
-	Data      string                `json:"data,omitempty"`
-	Accounts  []string              `json:"accounts,omitempty"`
-}
-
-// rpcParsedInstruction is the parsed shape of a recognized-program
-// instruction. Only Info is read, and only to pull out the accounts it
-// references (accountsFromParsedInfo) — its instruction-specific meaning
-// (the Type field, and what each Info field represents) is not decoded.
-//
-// Not every recognized program parses to an {info: ...} object, though: the
-// Memo program (among others) parses to a bare JSON string instead.
-// UnmarshalJSON tolerates that by leaving Info unset — a string has no
-// accounts to recover — rather than failing to decode the whole block.
-type rpcParsedInstruction struct {
-	Info json.RawMessage `json:"info"`
+	ProgramIDIndex int    `json:"programIdIndex"`
+	Accounts       []int  `json:"accounts"`
+	Data           string `json:"data"`
 }
 
 type innerInstruction struct {
@@ -83,99 +79,63 @@ type innerInstruction struct {
 	Instructions []rpcInstruction `json:"instructions"`
 }
 
-func (p *rpcParsedInstruction) UnmarshalJSON(data []byte) error {
-	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil
+// toDomain maps ri to a block.Instruction, resolving its program and
+// accounts against keys, the transaction's full account keys (see
+// accountKeys). Accounts keeps the instruction's own order, which decoders
+// rely on to find an account by position. Data is decoded as-is, except
+// when empty, which some inner instructions legitimately send (base58.Decode
+// errors on "" as invalid input, not as a valid zero-length value).
+func (ri rpcInstruction) toDomain(keys []string, inner bool, instructionIndex int) (block.Instruction, error) {
+	programID, err := keyAt(keys, ri.ProgramIDIndex)
+	if err != nil {
+		return block.Instruction{}, fmt.Errorf("solana rpc: resolve instruction program: %w", err)
 	}
-	type alias rpcParsedInstruction
-	return json.Unmarshal(data, (*alias)(p))
-}
 
-// toDomain maps ri to a block.Instruction. ProgramID identifies the
-// instruction either way. A recognized-program instruction has no flat
-// accounts list of its own — Solana only exposes its touched accounts as
-// named fields inside Info, shaped differently per instruction type — so
-// Accounts is recovered by scanning Info for pubkey-shaped strings rather
-// than decoding what the instruction does; Data is left empty, since the
-// node never sends raw instruction bytes alongside a parsed one. An
-// unrecognized-program instruction's base58 Data is decoded as-is alongside
-// its own flat Accounts list — except when empty, which some inner
-// instructions legitimately send (base58.Decode errors on "" as invalid
-// input, not as a valid zero-length value).
-func (ri rpcInstruction) toDomain(inner bool) (block.Instruction, error) {
-	if ri.Parsed != nil {
-		accounts, err := accountsFromParsedInfo(ri.Parsed.Info)
+	accounts := make([]string, len(ri.Accounts))
+	for i, index := range ri.Accounts {
+		accounts[i], err = keyAt(keys, index)
 		if err != nil {
-			return block.Instruction{}, err
+			return block.Instruction{}, fmt.Errorf("solana rpc: resolve instruction account: %w", err)
 		}
-		return block.Instruction{ProgramID: ri.ProgramID, Accounts: accounts, Inner: inner}, nil
 	}
 
 	var data []byte
 	if ri.Data != "" {
-		var err error
 		data, err = base58.Decode(ri.Data)
 		if err != nil {
 			return block.Instruction{}, fmt.Errorf("solana rpc: decode instruction data: %w", err)
 		}
 	}
 	return block.Instruction{
-		ProgramID: ri.ProgramID,
+		ProgramID: programID,
 		Data:      data,
-		Accounts:  ri.Accounts,
+		Accounts:  accounts,
 		Inner:     inner,
+		Index:     instructionIndex,
 	}, nil
 }
 
-// accountsFromParsedInfo recovers the accounts a recognized-program
-// instruction touches from its parsed Info object, without knowing that
-// instruction type's field names: every account field Solana's own parsers
-// emit is a base58-encoded 32-byte pubkey, and nothing else in Info decodes
-// to exactly that length, so collecting every pubkey-shaped string found
-// anywhere in Info (however deeply nested) recovers the account list
-// generically, across every program Solana can parse. The result is
-// deduplicated and sorted: Info's field order does not carry the
-// positional/role significance a PartiallyDecodedInstruction's accounts
-// list has, so there is no meaningful order to preserve.
-func accountsFromParsedInfo(info json.RawMessage) ([]string, error) {
-	if len(info) == 0 || string(info) == "null" {
-		return nil, nil
+// keyAt returns keys[index], or an error if index is out of range.
+func keyAt(keys []string, index int) (string, error) {
+	if index < 0 || index >= len(keys) {
+		return "", fmt.Errorf("account index %d out of range (%d account keys)", index, len(keys))
 	}
-
-	var value any
-	if err := json.Unmarshal(info, &value); err != nil {
-		return nil, fmt.Errorf("solana rpc: unmarshal parsed instruction info: %w", err)
-	}
-
-	seen := map[string]struct{}{}
-	collectPubkeys(value, seen)
-
-	accounts := make([]string, 0, len(seen))
-	for account := range seen {
-		accounts = append(accounts, account)
-	}
-	sort.Strings(accounts)
-	return accounts, nil
+	return keys[index], nil
 }
 
-// collectPubkeys recursively visits value — the result of unmarshalling
-// arbitrary JSON into `any` — collecting every string that decodes as
-// base58 to exactly 32 bytes, the fixed size of a Solana pubkey.
-func collectPubkeys(value any, seen map[string]struct{}) {
-	switch v := value.(type) {
-	case string:
-		if decoded, err := base58.Decode(v); err == nil && len(decoded) == 32 {
-			seen[v] = struct{}{}
-		}
-	case map[string]any:
-		for _, nested := range v {
-			collectPubkeys(nested, seen)
-		}
-	case []any:
-		for _, nested := range v {
-			collectPubkeys(nested, seen)
-		}
+// accountKeys returns rt's full account keys, in the order instruction
+// indices address them: the message's own keys, then the writable and the
+// readonly keys loaded from address lookup tables.
+func (rt rpcTransaction) accountKeys() []string {
+	keys := rt.Transaction.Message.AccountKeys
+	loaded := rt.Meta.LoadedAddresses
+	if loaded == nil {
+		return keys
 	}
+	all := make([]string, 0, len(keys)+len(loaded.Writable)+len(loaded.Readonly))
+	all = append(all, keys...)
+	all = append(all, loaded.Writable...)
+	return append(all, loaded.Readonly...)
 }
 
 // toDomain maps rt to a block.SolanaTransaction. Signature is the
@@ -186,31 +146,31 @@ func (rt rpcTransaction) toDomain() (block.SolanaTransaction, error) {
 		signature = rt.Transaction.Signatures[0]
 	}
 
-	accounts := make([]string, len(rt.Transaction.Message.AccountKeys))
-	for i, key := range rt.Transaction.Message.AccountKeys {
-		accounts[i] = key.Pubkey
-	}
+	keys := rt.accountKeys()
 
 	// Capacity only accounts for the top-level instructions: len(InnerInstructions) is the
 	// number of inner-instruction *groups*, not the total individual inner instructions each
 	// group holds, so it can't be used to preallocate their share up front. append grows the
 	// slice for those instead, once their actual total is known.
 	instructions := make([]block.Instruction, 0, len(rt.Transaction.Message.Instructions))
+	index := 0 // Index of the instruction inside transaction. Will be used in the database index.
 	for _, ri := range rt.Transaction.Message.Instructions {
-		instr, err := ri.toDomain(false)
+		instr, err := ri.toDomain(keys, false, index)
 		if err != nil {
 			return block.SolanaTransaction{}, err
 		}
 		instructions = append(instructions, instr)
+		index++
 	}
 
 	for _, in := range rt.Meta.InnerInstructions {
 		for _, ri := range in.Instructions {
-			instr, err := ri.toDomain(true)
+			instr, err := ri.toDomain(keys, true, index)
 			if err != nil {
 				return block.SolanaTransaction{}, err
 			}
 			instructions = append(instructions, instr)
+			index++
 		}
 	}
 
@@ -222,7 +182,7 @@ func (rt rpcTransaction) toDomain() (block.SolanaTransaction, error) {
 
 	return block.SolanaTransaction{
 		Signature:    signature,
-		Accounts:     accounts,
+		Accounts:     keys,
 		Instructions: instructions,
 		Logs:         rt.Meta.LogMessages,
 		Err:          txErr,

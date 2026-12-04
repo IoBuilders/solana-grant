@@ -1,6 +1,6 @@
 package solana
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 
 // Solana matching strategies, as filter.Strategy values. They discriminate how
 // a Filter decodes and matches a Solana event: against an Anchor program's

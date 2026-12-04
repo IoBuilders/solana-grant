@@ -9,24 +9,30 @@ linters:
     importas:
       no-extra-aliases: true
       alias:
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
           alias: domainfilter
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/mapping"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/mapping"
           alias: coremapping
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/store"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/store"
           alias: appstore
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/config"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/config"
           alias: coreconfig
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
           alias: corebroadcaster
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
           alias: coreconfigurationmanager
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
           alias: coredescriptor
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
           alias: coresourceprovider
-        - pkg: "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmapper"
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/cache"
+          alias: cachecore
+        - pkg: "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmapper"
           alias: configurationmapperregistry
+        - pkg: "github.com/gagliardetto/solana-go"
+          alias: solanago
+        - pkg: go.opentelemetry.io/otel/sdk/metric
+          alias: sdkmetric
     staticcheck:
       checks:
         - '-ST1001'

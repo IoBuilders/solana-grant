@@ -8,12 +8,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 func TestRetryConfiguration_Default(t *testing.T) {
 	retry := DefaultRetryConfiguration()
-	assert.Equal(t, 5, retry.MaxRetries)
+	assert.Equal(t, DefaultMaxRetries, retry.MaxRetries)
 	assert.Equal(t, time.Second, retry.InitialDelay)
 	assert.Equal(t, 30*time.Second, retry.MaxDelay)
 	assert.Equal(t, 2.0, retry.Multiplier)

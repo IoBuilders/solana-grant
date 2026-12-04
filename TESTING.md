@@ -19,7 +19,7 @@ flowchart LR
     Surfpool -->|hosts| Program
     Invoke -->|invoke deploy_mint| Surfpool
     Program -->|emit MintDeployed event| Surfpool
-    Surfpool -->|RPC poll subscription| NaryoServer
+    Surfpool -->|Yellowstone gRPC stream| NaryoServer
     NaryoServer -->|HTTP POST - contract event| Receiver
 ```
 
@@ -38,7 +38,7 @@ From [`naryo-go/`](naryo-go/):
 make example-quickstart
 ```
 
-This brings up Postgres, a [surfpool](https://github.com/solana-foundation/surfpool) local Solana RPC node, `naryo-server` (configured by [`examples/quickstart/application.yaml`](naryo-go/examples/quickstart/application.yaml) to watch program `HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq` for a `MintDeployed` event), and `quickstart-receiver`, a mock HTTP backend that will receive the event.
+This brings up Postgres, a [surfpool](https://github.com/solana-foundation/surfpool) local Solana node (RPC plus the Yellowstone gRPC Geyser plugin naryo-server streams from), `naryo-server` (configured by [`examples/quickstart/application.yaml`](naryo-go/examples/quickstart/application.yaml) to watch program `HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq` for a `MintDeployed` event), and `quickstart-receiver`, a mock HTTP backend that will receive the event.
 
 Confirm everything is up:
 
@@ -146,4 +146,4 @@ docker-compose down -v
 - **ML1** — the Factory program processes the asset-class onboarding flow, and the Deploy program processes `deploy_mint` and emits a `MintDeployed` Anchor event.
 - **ML3** — naryo-go detects that event through its event filter, decodes it, and broadcasts it to a downstream consumer; it also captures failed transactions against both the Factory and Deploy programs.
 
-naryo-go's own quickstart covers a second failed-transaction variant — a duplicate `deploy_mint` call, whose error *is* mapped in `programErrors` and so decodes to a friendly name — see its ["Trigger a failed transaction"](naryo-go/docs/tutorials/naryo_quickstart.md#trigger-a-failed-transaction-and-observe-revert-reason-decoding) section.
+naryo-go's own quickstart covers a second failed-transaction variant — a duplicate `deploy_mint` call, whose error *is* mapped in `programErrors` and so decodes to a friendly name — see its ["Trigger a `MintDeployed` event and a failed transaction"](naryo-go/docs/tutorials/naryo_quickstart.md#trigger-a-mintdeployed-event-and-a-failed-transaction) section.

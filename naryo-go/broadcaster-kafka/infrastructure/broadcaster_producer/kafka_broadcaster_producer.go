@@ -8,18 +8,19 @@ import (
 
 	"github.com/IBM/sarama"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/broadcast"
-	coremapping "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/mapping"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/event_mapper"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/broadcast"
+	coremapping "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/mapping"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/event_mapper"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka/domain/broadcaster"
 )
 
 type KafkaBroadcasterProducer struct {
-	producer sarama.SyncProducer
-	mapper   coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]
+	producer  sarama.SyncProducer
+	mapper    coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]
+	closeOnce sync.Once
 }
 
 func NewKafkaBroadcasterProducer(kafkaBroadcaster *broadcaster.KafkaBroadcaster, mapper coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]) (*KafkaBroadcasterProducer, error) {
@@ -72,6 +73,21 @@ func (p *KafkaBroadcasterProducer) produceToTopic(ctx context.Context, payload [
 	}
 
 	_, _, err := p.producer.SendMessage(message)
+	return err
+}
+
+// Close shuts the underlying sarama producer down, flushing anything it still buffers and closing
+// its broker connections. sarama's Close takes no deadline, so ctx is not observed.
+//
+// Call it only after nothing can call Produce any more: a send racing Close fails. Close is safe to
+// call more than once; later calls are no-ops returning nil.
+func (p *KafkaBroadcasterProducer) Close(_ context.Context) error {
+	var err error
+	p.closeOnce.Do(func() {
+		if cerr := p.producer.Close(); cerr != nil {
+			err = fmt.Errorf("closing kafka producer: %w", cerr)
+		}
+	})
 	return err
 }
 

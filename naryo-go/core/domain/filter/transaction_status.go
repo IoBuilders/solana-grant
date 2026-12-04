@@ -1,18 +1,18 @@
 package filter
 
-// TransactionStatus is the on-chain status a TransactionFilter matches
-// against. Failed transactions are the primary use case.
+// TransactionStatus is the outcome of a transaction that a TransactionFilter
+// matches against: whether the transaction succeeded or failed on chain. The
+// commitment level is configured on the Node, not here.
 type TransactionStatus string
 
 const (
-	TransactionStatusFailed      TransactionStatus = "FAILED"
-	TransactionStatusConfirmed   TransactionStatus = "CONFIRMED"
-	TransactionStatusUnconfirmed TransactionStatus = "UNCONFIRMED"
+	TransactionStatusSuccess TransactionStatus = "SUCCESS"
+	TransactionStatusFailed  TransactionStatus = "FAILED"
 )
 
 func (s TransactionStatus) IsValid() bool {
 	switch s {
-	case TransactionStatusFailed, TransactionStatusConfirmed, TransactionStatusUnconfirmed:
+	case TransactionStatusSuccess, TransactionStatusFailed:
 		return true
 	}
 	return false
@@ -24,8 +24,15 @@ func (s TransactionStatus) String() string {
 
 func AllTransactionStatuses() []TransactionStatus {
 	return []TransactionStatus{
+		TransactionStatusSuccess,
 		TransactionStatusFailed,
-		TransactionStatusConfirmed,
-		TransactionStatusUnconfirmed,
 	}
+}
+
+// statusOf maps a transaction's binary HasError() to a TransactionStatus.
+func statusOf(hasError bool) TransactionStatus {
+	if hasError {
+		return TransactionStatusFailed
+	}
+	return TransactionStatusSuccess
 }

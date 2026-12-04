@@ -3,8 +3,8 @@ package routing
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // Router resolves which Broadcasters should receive a given Event.

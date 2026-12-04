@@ -2,8 +2,9 @@ package solana
 
 import (
 	"fmt"
+	"net/http"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/block"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/block"
 )
 
 // JSON-RPC custom error codes a Solana node's getBlock method can return.
@@ -31,4 +32,16 @@ func mapRPCError(method string, e rpcError) error {
 	default:
 		return fmt.Errorf("solana rpc: %s failed with code %d: %s", method, e.Code, e.Message)
 	}
+}
+
+// TooManyRequestsError reports that the node answered a method with HTTP 429.
+// Header holds the response headers, so the configured retry-after header can
+// be read from it.
+type TooManyRequestsError struct {
+	Method string
+	Header http.Header
+}
+
+func (e *TooManyRequestsError) Error() string {
+	return fmt.Sprintf("solana rpc: %s: too many requests (HTTP 429)", e.Method)
 }

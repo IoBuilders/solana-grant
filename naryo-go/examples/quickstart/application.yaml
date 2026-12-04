@@ -13,19 +13,71 @@ naryo:
     - id: "00000000-0000-0000-0000-000000000001"
       name: "solana-node"
       type: "SOLANA"
+      # Optional. Commitment level the chain is read at and events are stamped
+      # with: UNCONFIRMED | CONFIRMED | FINALIZED (default CONFIRMED).
+      # UNCONFIRMED here because the local surfpool's gRPC streams nothing at
+      # CONFIRMED or FINALIZED. Against a real provider use CONFIRMED: an
+      # UNCONFIRMED (processed) transaction can still be forked away.
+      commitment: "${SOLANA_NODE_COMMITMENT:UNCONFIRMED}"
       connection:
         type: "HTTP"
         endpoint:
-          url: "${SOLANA_NODE_URL:http://localhost:8899}"
+          # The Yellowstone gRPC endpoint the transactions are streamed from.
+          url: "${SOLANA_GRPC_URL:http://localhost:10000}"
+        # How the node's subscriber resubscribes after a stream error. It has
+        # no maxRetries: the subscriber never gives up while the node is down.
         retry:
-          maxRetries: 5
           initialDelay: 1s
           maxDelay: 30s
           multiplier: 2.0
+        # No rateLimit here: it's rejected on a GRPC node's connection (the
+        # stream isn't request-based). Put it on backfillRpc.connection instead.
+      # Streams every transaction touching the filters' addresses (below),
+      # filtered by the gRPC server. See interactor-helius-sdk/configuration.md.
       subscription:
-        method: "POLL"
-        initialSlot: 0
-        interval: 1s
+        method: "GRPC"
+        # The provider's API key (sent as the gRPC x-token). The local surfpool
+        # accepts any non-empty one.
+        token: "${SOLANA_GRPC_TOKEN:test}"
+        # Capacity of the buffer between the gRPC stream and the subscriber.
+        bufferSize: 1000
+        # Optional: most addresses per transaction filter (unset: all in one).
+        # Set it to the provider's limit if it caps addresses per filter.
+        # maxAccountsPerFilter: 10
+        # Optional: how often the stream records the slot it has reached
+        # (unset: 30s), so a restart resumes close to it.
+        checkpointInterval: 30s
+      # Optional, GRPC only: the JSON-RPC endpoint slots are read from when
+      # they're too old for the gRPC server to replay. Only useful with a
+      # provider that has a replay window (e.g. Helius LaserStream; the local
+      # surfpool has none), and rejected with commitment UNCONFIRMED (use
+      # CONFIRMED or FINALIZED). Under docker-compose.yml the local RPC endpoint
+      # is http://surfpool:8899, not localhost. See
+      # interactor-helius-sdk/configuration.md.
+      # backfillRpc:
+      #   connection:
+      #     type: "HTTP"
+      #     endpoint:
+      #       url: "${SOLANA_RPC_URL:http://localhost:8899}"
+      #     retry:
+      #       initialDelay: 1s
+      #       maxDelay: 30s
+      #       multiplier: 2.0
+      #   subscription:
+      #     method: "POLL"
+      #     interval: 1s
+      # Alternative: poll the node's JSON-RPC endpoint for new slots instead of
+      # streaming. connection.endpoint.url must then point at the RPC endpoint
+      # (http://surfpool:8899 in docker-compose.yml), and commitment must be at
+      # least CONFIRMED.
+      # subscription:
+      #   method: "POLL"
+      #   initialSlot: 0
+      #   interval: 1s
+      #   # Optional. Widest slot range listed with a single getBlocks call; a
+      #   # node further behind catches up over several polls. 1-500000
+      #   # (default 500000, the most a Solana node accepts).
+      #   maxSlotRange: 500000
 
   # Optional. Per-program Anchor Custom(u32) error code -> name tables, used
   # as a decode-time fallback when a failed transaction's own log line is
@@ -56,9 +108,10 @@ naryo:
       specification:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
+        # MintDeployed as emitted by this repo's asseto-solana-programs
+        # (programs/deploy/src/events.rs): mint, deployer, decimals, name,
+        # symbol, uri, isin, asset_class_config_id, asset_class_version_id.
         signature: "MintDeployed(address,address,uint8,string,string,string,option<string>,uint64,uint64)"
-      statuses:
-        - "CONFIRMED"
     - id: "5f90ed1a-1a8a-41dd-b53f-635c607d8104"
       type: "EVENT"
       name: "event-filter"
@@ -69,8 +122,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "FactoryInitialized(address)"
-      statuses:
-        - "CONFIRMED"
     - id: "1d7ab021-1d49-4012-93bc-e4a4874b534a"
       type: "EVENT"
       name: "event-filter"
@@ -81,8 +132,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "AssetClassCreated(uint64,address,address)"
-      statuses:
-        - "CONFIRMED"
     - id: "dc46d207-49b4-4090-a913-91ae4ae64357"
       type: "EVENT"
       name: "event-filter"
@@ -93,8 +142,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "AssetClassVersionInitialized(uint64,uint64,address)"
-      statuses:
-        - "CONFIRMED"
     - id: "28feabcf-ad30-4eba-84cc-d47ed2d79268"
       type: "EVENT"
       name: "event-filter"
@@ -105,8 +152,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "AssetClassVersionFunctionalitiesEnabled(uint64,uint64,uint16[],address)"
-      statuses:
-        - "CONFIRMED"
     - id: "e2746809-361f-4e7b-867b-209cb93c727c"
       type: "EVENT"
       name: "event-filter"
@@ -117,8 +162,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "AssetClassVersionFinalized(uint64,uint64,address)"
-      statuses:
-        - "CONFIRMED"
     - id: "d490f2a6-666e-4aaa-8183-a5d5b1da4efd"
       type: "EVENT"
       name: "event-filter"
@@ -129,8 +172,6 @@ naryo:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
         signature: "Issued(address,address,address,uint64)"
-      statuses:
-        - "CONFIRMED"
 
     # Manual test filter: catches any failed transaction touching the deploy
     # program (e.g. a second deploy_mint call for a mint that's already
@@ -161,11 +202,6 @@ naryo:
         type: "HTTP"
         endpoint:
           url: "${BROADCASTER_URL:http://localhost:8081}"
-        retry:
-          maxRetries: 5
-          initialDelay: 1s
-          maxDelay: 30s
-          multiplier: 2.0
     broadcasters:
       - id: "00000000-0000-0000-0000-000000000003"
         configurationId: "00000000-0000-0000-0000-000000000002"
@@ -193,10 +229,24 @@ naryo:
               destination: "transactions"
             - type: "CONTRACT_EVENT"
               destination: "contract-events"
-        - type: "FILTER_SYNC"
-          destination: "filters"
-        - type: "LATEST_BLOCK"
-          destination: "latest_blocks"
+
+  # Optional. Retry policy of the triggers that process each event (fetching a
+  # block, storing, broadcasting, ...). Each level overrides only the keys it
+  # sets: built-in (5 attempts, 1s, 30s, 2.0) -> default -> the trigger's own
+  # entry. Triggers: slotProcessor, transactionProcessor,
+  # contractEventProcessor, eventStore, latestBlockStore, eventBroadcaster,
+  # dynamicFilter.
+  retry:
+    triggers:
+      default:
+        # Attempts per event, the first one included. Once they run out the
+        # error is logged and the node moves on, skipping that event.
+        maxRetries: 5
+        initialDelay: 1s
+        maxDelay: 30s
+        multiplier: 2.0
+      # eventStore:
+      #   maxRetries: 10
 
   database:
     url: "${DATABASE_URL:postgres://postgres:postgres@localhost:5432/naryo?sslmode=disable}"

@@ -4,6 +4,8 @@
 // Specification and its synchronization state), and a TransactionFilter, which
 // matches transactions — chiefly failed ones — by identifier and status. The
 // kinds are modeled separately so neither carries fields that are meaningless
-// for the other. The package also declares the repository ports that
+// for the other. An EventFilter may carry DynamicFilters: templates that build
+// new EventFilters or TransactionFilters out of the addresses found in the
+// contract events it matches. The package also declares the repository ports that
 // persistence adapters implement.
 package filter

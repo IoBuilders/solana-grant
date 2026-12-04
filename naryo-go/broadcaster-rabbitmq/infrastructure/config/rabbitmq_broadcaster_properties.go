@@ -3,8 +3,8 @@ package config
 import (
 	"fmt"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
 )
 
 type RabbitMQBroadcasterProperties struct {

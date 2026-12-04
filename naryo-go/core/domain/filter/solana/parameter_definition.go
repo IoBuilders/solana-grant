@@ -1,6 +1,6 @@
 package solana
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // ParameterDefinition declares the expected shape — type, decode-relevant
 // metadata, and position — of one ordered field of an Anchor event or

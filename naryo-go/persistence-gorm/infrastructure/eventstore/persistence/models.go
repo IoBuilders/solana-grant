@@ -16,5 +16,7 @@ func Models() []any {
 		&SolanaContractEvent{},
 		&ContractEventParameter{},
 		&SolanaLatestBlock{},
+		&EventStore{},
+		&EventConsumer{},
 	}
 }

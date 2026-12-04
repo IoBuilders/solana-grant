@@ -19,7 +19,10 @@ The fastest way to see it running is the Docker-based quickstart:
 For a production-shaped setup, `server`'s own Docker Compose stack
 ([`docker-compose.yml`](../docker-compose.yml) at the repo root) brings up `naryo-server` alongside
 Postgres and (for local development) a [surfpool](https://github.com/solana-foundation/surfpool)
-Solana RPC node:
+Solana node with the Yellowstone gRPC plugin (built from
+[`docker/surfpool-yellowstone`](../docker/surfpool-yellowstone/Dockerfile)). It serves JSON-RPC on
+port 8899, which the default config polls, and Yellowstone gRPC on port 10000, which the
+quickstart streams from:
 
 ```bash
 make compose-up
@@ -37,39 +40,82 @@ every option per node/filter/broadcaster/persistence backend); `core/infrastruct
 
 ## 2. Using naryo-go as a Go library (Advanced)
 
-`core`, `broadcaster-http`, `broadcaster-kafka` and `persistence-gorm` are ordinary Go modules.
-Nothing about them requires running as the `server` binary. `server/cmd/server/main.go` is itself
-the reference example of this: strip away its flag parsing and `/health` endpoint, and what's
-left is just calling exported constructors from the three modules:
+`core`, `broadcaster-http`, `broadcaster-kafka`, `broadcaster-rabbitmq`, `persistence-gorm`,
+`cache-go-cache` and `interactor-helius-sdk` are ordinary Go modules. Nothing about them requires
+running as the `server` binary. `server/cmd/server/main.go` is itself the reference example of
+this: strip away its flag parsing and health endpoints (see
+[Observability § Embedding](observability.md#embedding)), and what's left is just calling exported
+constructors from those modules:
 
 ```go
-// 1. Load configuration and build the core module's config managers.
-configManagers, err := coresetup.SetupConfigManagers(ctx, applicationYAML, "naryo")
+// 0. Optional: metrics. Set an OpenTelemetry meter before coresetup.Setup, and share one
+// registry between persistence-gorm and core (see Observability § Embedding). Pass a nil
+// registry to both to disable metrics.
+metrics.SetDefaultMeter(otel.GetMeterProvider().Meter("my-service"))
+metricsRegistry := metrics.NewRegistry()
 
-// 2. Set up whichever adapters you want — here, both shipped ones.
-persistenceGormModule, err := persistencegormsetup.Setup(ctx, applicationYAML, "naryo")
+// 1. Set up persistence first: it provides a filter source for the config managers.
+err := persistencegormsetup.Migrate(ctx, applicationYAML, "naryo")
+persistenceGormModule, err := persistencegormsetup.Setup(ctx, applicationYAML, "naryo", metricsRegistry)
+
+// 2. Load configuration and build the core module's config managers, backed by a cache.
+c := cache.NewGoCache(make(map[string]time.Duration))
+configManagers, err := coresetup.SetupConfigManagers(ctx, applicationYAML, "naryo",
+    []sourceprovider.FilterSourceProvider{persistenceGormModule.GormFilterSourceProvider}, c)
+
+// 3. Set up whichever broadcasters you want.
 broadcasterKafkaModule, err := broadcasterkafkasetup.Setup(ctx, applicationYAML, "naryo", configManagers.BroadcasterConfigConfigManager)
 broadcasterHttpModule, err := broadcasterhttpsetup.Setup(ctx, configManagers.HttpClientConfigManager, configManagers.BroadcasterConfigConfigManager)
 
-// 3. Wire core against those adapters and start it.
+// 4. Wire core against those adapters. The Helius SDK interactor factory serves GRPC nodes;
+// POLL nodes don't use it.
 coreModule, err := coresetup.Setup(
     configManagers,
-    persistenceGormModule.Stores,
+    interactor.NewHeliusSdkInteractorFactory(),
+    c,
+    persistenceGormModule.TransactionManager,
+    persistenceGormModule.LatestBlockStore,
+    persistenceGormModule.EventStoreStore,
+    persistenceGormModule.EventStores,
+    persistenceGormModule.FilterStores,
     []broadcast.Producer{broadcasterHttpModule.HttpBroadcasterProducer, broadcasterKafkaModule.KafkaBroadcasterProducer},
+    metricsRegistry,
+    otel.GetTracerProvider().Tracer("my-service"),
 )
+
+// 5. Optional: register health checks, then serve coreModule.HealthRegistry.RunAllChecks
+// however suits your program. Then start core.
+coreModule.HealthRegistry.Register(persistencegormhealthchecks.NewDatabaseChecker("database", persistenceGormModule.SqlDB))
 err = coreModule.Bootstrapper.Start(ctx)
+
+// 6. At shutdown, first stop naryo by cancelling the ctx passed to Start, then release each
+// adapter's connections. Close(ctx) is safe to call twice and on a nil module; ctx only bounds
+// RabbitMQ's close handshake.
+cancel() // the CancelFunc of the ctx passed to Start
+err = errors.Join(
+    broadcasterHttpModule.Close(shutdownCtx),
+    broadcasterKafkaModule.Close(shutdownCtx),
+    persistenceGormModule.Close(shutdownCtx),
+)
 ```
 
-(See `server/cmd/server/main.go` for the real, complete version, including migrating the
-database and handling each step's error.) You could swap in your own `broadcast.Producer` or
-persistence adapter here instead of the shipped ones, or call `coresetup.Setup` with no persistence
-at all. It's just Go, wired by hand.
+Cancelling the ctx stops every node at once, without waiting for the block it is processing, so
+that block's writes or publishes may fail once its adapter is closed. That's safe: on start-up each
+node resumes at its last stored slot, so a slot cut off half-way is processed again. The `server`
+binary does all of this on SIGINT/SIGTERM, closing the adapters within 10 seconds.
+
+(See `server/cmd/server/main.go` for the real, complete version, including the OpenTelemetry SDK
+setup, one subscription health check per node, and handling each step's error.) You could swap in
+your own `broadcast.Producer`, cache or persistence adapter here instead of the shipped ones.
+`coresetup.Setup` does need a transaction manager, a latest-block store, an event store store and
+filter stores, so a persistence adapter (shipped or your own) is required. It's just Go, wired by
+hand.
 
 > **This isn't runnable from outside this repo yet.** naryo-go's modules aren't published: their
-> module paths (`gitlab.com/iobuilders/projects/eng/naryo-go/...`) point at this private
+> module paths (`gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/...`) point at this private
 > repository, so `go get`ting them into an external project doesn't work today. Embedding is
 > architecturally supported (this repo's own `server` module is proof, since it's just an importer
-> of the other three), but naryo-go needs to be published somewhere resolvable (publicly, or via a
+> of the other modules), but naryo-go needs to be published somewhere resolvable (publicly, or via a
 > module proxy your project has access to) before an external Go project can depend on it this way.
 
 ## Next Steps
@@ -82,3 +128,4 @@ Now that you have naryo-go running, here are some resources to help you continue
   Persistence.
 - **[Architecture](./architecture.md)**: Understand naryo-go's layers and functional data flow,
   and how it compares to the Java original.
+- **[Observability](./observability.md)**: Health endpoints, metrics, and OpenTelemetry exporters.

@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // TransactionFilter matches transactions rather than events: it selects a
@@ -80,9 +80,14 @@ func (f *TransactionFilter) Validate() error {
 	return nil
 }
 
+func (f *TransactionFilter) Addresses() []string {
+	return f.Value
+}
+
 // Matches reports whether tx satisfies this filter's Statuses and
 // IdentifierType/Value.
-//   - Statuses: tx must map (via transactionStatusOf) to one of Statuses.
+//   - Statuses: tx's outcome (SUCCESS, or FAILED if tx.HasError()) must be
+//     one of Statuses.
 //   - IdentifierTypeHash matches if tx.Id() equals any one of Value's
 //     entries.
 //   - IdentifierTypeAddresses matches if every one of Value's entries is
@@ -92,7 +97,7 @@ func (f *TransactionFilter) Validate() error {
 //     single from/to address or Hedera-style entity/token concept the way
 //     Ethereum and Hedera do — and never matches.
 func (f *TransactionFilter) Matches(tx event.BlockTransaction) bool {
-	if !slices.Contains(f.Statuses, transactionStatusOf(tx)) {
+	if !slices.Contains(f.Statuses, statusOf(tx.HasError())) {
 		return false
 	}
 	switch f.IdentifierType {
@@ -103,22 +108,12 @@ func (f *TransactionFilter) Matches(tx event.BlockTransaction) bool {
 		if !ok {
 			return false
 		}
-		return allContained(f.Value, solanaTx.Accounts)
+		return allContained(f.Value, solanaTx.Accounts())
 	case IdentifierTypeToAddress, IdentifierTypeFromAddress, IdentifierTypeIdentityID:
 		return false
 	default:
 		return false
 	}
-}
-
-// transactionStatusOf maps tx's binary HasError() to a TransactionStatus.
-// TransactionStatusUnconfirmed is never produced: TransactionEvent has no
-// confirmation-finality concept yet.
-func transactionStatusOf(tx event.BlockTransaction) TransactionStatus {
-	if tx.HasError() {
-		return TransactionStatusFailed
-	}
-	return TransactionStatusConfirmed
 }
 
 // containsString reports whether target is present in values.

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 func TestSolanaBlockEvent_New(t *testing.T) {
@@ -21,11 +21,12 @@ func TestSolanaBlockEvent_New(t *testing.T) {
 
 		block, err := NewSolanaBlockEvent(nodeID, 10, "hash", &blockTime, []SolanaTransaction{tx})
 		assert.NoError(t, err)
+		assert.Equal(t, uuid.NewSHA1(nodeID, []byte(block.Blockhash())), block.EventID())
 		assert.Equal(t, TypeBlock, block.EventType())
 		assert.Equal(t, nodeID, block.NodeID())
-		assert.Equal(t, uint64(10), block.Slot)
-		assert.Equal(t, "hash", block.Blockhash)
-		assert.Equal(t, &blockTime, block.BlockTime)
+		assert.Equal(t, uint64(10), block.Slot())
+		assert.Equal(t, "hash", block.Blockhash())
+		assert.Equal(t, &blockTime, block.BlockTime())
 		assert.Equal(t, []BlockTransaction{tx}, block.Transactions())
 	})
 

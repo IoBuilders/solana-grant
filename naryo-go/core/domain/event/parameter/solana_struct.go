@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // SolanaStructParameter is the Solana implementation of a named-field
 // composite argument, matching a `defined` type in the emitting program's

@@ -3,8 +3,8 @@ package config
 import (
 	"time"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/httpclient"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/httpclient"
 )
 
 type HttpClientProperties struct {

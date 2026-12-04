@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // FilterType discriminates the kind of a Filter: one that matches ingested
@@ -30,10 +30,15 @@ func (t FilterType) String() string {
 	return string(t)
 }
 
+type AddressProvider interface {
+	Addresses() []string
+}
+
 // Filter is the identity shared by every filter kind. Concrete filters
 // (EventFilter, TransactionFilter) embed it, so its fields are promoted and
 // its validation is reused across kinds.
 type Filter interface {
+	AddressProvider
 	ID() uuid.UUID
 	Name() Name
 	NodeID() uuid.UUID

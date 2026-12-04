@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // SolanaArrayParameter is the Solana implementation of a homogeneous list
 // argument, covering both Anchor's fixed-size arrays ([T; N]) and dynamic

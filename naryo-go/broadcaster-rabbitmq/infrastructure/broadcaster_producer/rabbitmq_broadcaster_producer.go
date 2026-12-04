@@ -8,42 +8,100 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/rabbitmq/amqp091-go"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/broadcast"
-	coremapping "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/mapping"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/event_mapper"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/broadcast"
+	coremapping "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/mapping"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/event_mapper"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
 )
 
 const contentType = "application/json"
 
 type publisher interface {
 	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp091.Publishing) error
+	Close() error
+}
+
+// connection is the part of *amqp091.Connection the producer needs once its channel is open:
+// closing it, with or without a deadline.
+type connection interface {
+	Close() error
+	CloseDeadline(deadline time.Time) error
 }
 
 type RabbitMQBroadcasterProducer struct {
-	channel publisher
-	mapper  coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]
+	channel    publisher
+	connection connection
+	mapper     coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]
+	closeOnce  sync.Once
 }
 
 func NewRabbitMQBroadcasterProducer(rabbitMQBroadcaster *broadcaster.RabbitMQBroadcaster, mapper coremapping.Mapper[eventmapper.BlockchainEventSource, []byte]) (*RabbitMQBroadcasterProducer, error) {
-	connection, err := dial(rabbitMQBroadcaster)
+	conn, err := dial(rabbitMQBroadcaster)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to rabbitmq: %w", err)
 	}
 
-	channel, err := connection.Channel()
+	channel, err := conn.Channel()
 	if err != nil {
-		return nil, fmt.Errorf("opening rabbitmq channel: %w", err)
+		err = fmt.Errorf("opening rabbitmq channel: %w", err)
+		if cerr := ignoreClosed(conn.Close()); cerr != nil {
+			err = errors.Join(err, fmt.Errorf("closing rabbitmq connection: %w", cerr))
+		}
+		return nil, err
 	}
 
-	return &RabbitMQBroadcasterProducer{channel: channel, mapper: mapper}, nil
+	return &RabbitMQBroadcasterProducer{channel: channel, connection: conn, mapper: mapper}, nil
+}
+
+// Close closes the producer's channel and then its connection, returning both errors joined.
+// If ctx has a deadline it bounds the connection's close handshake (amqp091's CloseDeadline);
+// closing the channel does not observe ctx. A channel or connection the broker has already closed
+// is not reported as an error.
+//
+// Call it only after nothing can call Produce any more: a publish racing Close fails. Close is safe
+// to call more than once; later calls are no-ops returning nil.
+func (p *RabbitMQBroadcasterProducer) Close(ctx context.Context) error {
+	var err error
+	p.closeOnce.Do(func() {
+		var errs []error
+		if p.channel != nil {
+			if cerr := ignoreClosed(p.channel.Close()); cerr != nil {
+				errs = append(errs, fmt.Errorf("closing rabbitmq channel: %w", cerr))
+			}
+		}
+		if p.connection != nil {
+			if cerr := ignoreClosed(closeConnection(ctx, p.connection)); cerr != nil {
+				errs = append(errs, fmt.Errorf("closing rabbitmq connection: %w", cerr))
+			}
+		}
+		err = errors.Join(errs...)
+	})
+	return err
+}
+
+func closeConnection(ctx context.Context, c connection) error {
+	if deadline, ok := ctx.Deadline(); ok {
+		return c.CloseDeadline(deadline)
+	}
+	return c.Close()
+}
+
+// ignoreClosed drops amqp091.ErrClosed: the channel or connection is already closed, which is
+// what Close wants.
+func ignoreClosed(err error) error {
+	if errors.Is(err, amqp091.ErrClosed) {
+		return nil
+	}
+	return err
 }
 
 func (p *RabbitMQBroadcasterProducer) Produce(ctx context.Context, b corebroadcaster.Broadcaster, configuration corebroadcaster.Configuration, e event.Event) error {
@@ -87,14 +145,14 @@ func routingKeyFor(e event.Event, destination target.Destination, targetType tar
 	switch ev := e.(type) {
 	case event.SolanaContractEvent:
 		if targetType == target.TypeFilter {
-			key = ev.ProgramID
+			key = ev.ProgramID()
 		} else {
-			key = ev.EventName() + "." + ev.ProgramID
+			key = ev.EventName() + "." + ev.ProgramID()
 		}
 	case event.SolanaBlockEvent:
-		key = strconv.FormatUint(ev.Slot, 10)
+		key = strconv.FormatUint(ev.Slot(), 10)
 	case event.SolanaTransactionEvent:
-		key = ev.Signature
+		key = ev.Signature()
 	default:
 		return "", fmt.Errorf("unsupported event type %T", e)
 	}
@@ -144,4 +202,8 @@ func tlsMinVersion(algorithm broadcaster.TLSAlgorithm) (uint16, error) {
 	}
 }
 
-var _ broadcast.Producer = (*RabbitMQBroadcasterProducer)(nil)
+var (
+	_ broadcast.Producer = (*RabbitMQBroadcasterProducer)(nil)
+	_ publisher          = (*amqp091.Channel)(nil)
+	_ connection         = (*amqp091.Connection)(nil)
+)

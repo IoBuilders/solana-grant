@@ -32,4 +32,32 @@ type Instruction struct {
 	Data      []byte
 	Accounts  []string
 	Inner     bool
+	Index     int // index inside all transaction instructions. External instructions go first and inner after
 }
+
+// SolanaSubscriptionUpdate is an update of a GRPC transaction subscription: a
+// SolanaSubscriptionTransaction or a SolanaSubscriptionSlot, in stream order.
+type SolanaSubscriptionUpdate interface {
+	subscriptionUpdate()
+}
+
+// SolanaSubscriptionTransaction is the representation of what is returned in the GRPC transaction subscription
+type SolanaSubscriptionTransaction struct {
+	Slot        uint64
+	Transaction SolanaTransaction
+}
+
+func (SolanaSubscriptionTransaction) subscriptionUpdate() {}
+
+// SolanaSubscriptionSlot reports that the stream has delivered every
+// transaction up to and including Slot at the node's commitment.
+type SolanaSubscriptionSlot struct {
+	Slot uint64
+}
+
+func (SolanaSubscriptionSlot) subscriptionUpdate() {}
+
+var (
+	_ SolanaSubscriptionUpdate = SolanaSubscriptionTransaction{}
+	_ SolanaSubscriptionUpdate = SolanaSubscriptionSlot{}
+)

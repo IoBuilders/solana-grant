@@ -12,17 +12,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/broadcast"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/logging"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/broadcast"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/logging"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // --- stubs ---
 
 type stubEvent struct{}
 
+func (stubEvent) EventID() uuid.UUID    { return uuid.New() }
 func (stubEvent) EventType() event.Type { return event.TypeBlock }
 func (stubEvent) NodeID() uuid.UUID     { return uuid.Nil }
 
@@ -161,7 +162,7 @@ func TestEventBroadcasterPermanentTrigger_Process_SkipsBroadcasterWithNoMatching
 	assert.Equal(t, 0, logger.errorCount())
 }
 
-func TestEventBroadcasterPermanentTrigger_Process_MissingConfiguration_LogsAndContinues(t *testing.T) {
+func TestEventBroadcasterPermanentTrigger_Process_MissingConfiguration_ReturnsError(t *testing.T) {
 	missingConfigurationID := uuid.New()
 	validConfigurationID := uuid.New()
 	missing := mustBroadcaster(t, missingConfigurationID)
@@ -178,12 +179,13 @@ func TestEventBroadcasterPermanentTrigger_Process_MissingConfiguration_LogsAndCo
 
 	err := trg.Process(context.Background(), stubEvent{})
 
-	require.NoError(t, err)
-	assert.Equal(t, 1, producer.produced, "the broadcaster with a valid configuration must still be produced to")
-	assert.Equal(t, 1, logger.errorCount())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), missingConfigurationID.String())
+	assert.Equal(t, 0, producer.produced, "processing stops at the broadcaster with a missing configuration")
+	assert.Equal(t, 0, logger.errorCount(), "the error is returned, not logged")
 }
 
-func TestEventBroadcasterPermanentTrigger_Process_ProduceError_LogsAndContinues(t *testing.T) {
+func TestEventBroadcasterPermanentTrigger_Process_ProduceError_ReturnsError(t *testing.T) {
 	firstConfigurationID := uuid.New()
 	secondConfigurationID := uuid.New()
 	first := mustBroadcaster(t, firstConfigurationID)
@@ -195,7 +197,8 @@ func TestEventBroadcasterPermanentTrigger_Process_ProduceError_LogsAndContinues(
 			fakeConfiguration{id: secondConfigurationID, typ: broadcaster.TypeHTTP},
 		},
 	}
-	producer := &fakeProducer{supportedType: broadcaster.TypeHTTP, err: errors.New("produce failed")}
+	produceErr := errors.New("produce failed")
+	producer := &fakeProducer{supportedType: broadcaster.TypeHTTP, err: produceErr}
 	logger := &recordingLogger{}
 	logging.SetDefaultLogger(logger)
 	trg := NewEventBroadcasterPermanentTrigger(router, []broadcast.Producer{producer}, manager)
@@ -203,13 +206,14 @@ func TestEventBroadcasterPermanentTrigger_Process_ProduceError_LogsAndContinues(
 
 	err := trg.Process(context.Background(), stubEvent{})
 
-	require.NoError(t, err)
-	assert.Equal(t, 2, producer.produced, "both broadcasters must be produced to despite the first failing")
-	assert.Equal(t, 2, logger.errorCount())
+	require.ErrorIs(t, err, produceErr)
+	assert.Equal(t, 1, producer.produced, "processing stops at the first failing broadcaster")
+	assert.Equal(t, 0, logger.errorCount(), "the error is returned, not logged")
 }
 
-func TestEventBroadcasterPermanentTrigger_Process_RouterError_LogsAndReturnsNil(t *testing.T) {
-	router := &fakeRouter{err: errors.New("match failed")}
+func TestEventBroadcasterPermanentTrigger_Process_RouterError_ReturnsError(t *testing.T) {
+	routerErr := errors.New("match failed")
+	router := &fakeRouter{err: routerErr}
 	manager := &fakeBroadcasterConfigurationConfigurationManager{}
 	logger := &recordingLogger{}
 	logging.SetDefaultLogger(logger)
@@ -217,8 +221,8 @@ func TestEventBroadcasterPermanentTrigger_Process_RouterError_LogsAndReturnsNil(
 
 	err := trg.Process(context.Background(), stubEvent{})
 
-	require.NoError(t, err)
-	assert.Equal(t, 1, logger.errorCount())
+	require.ErrorIs(t, err, routerErr)
+	assert.Equal(t, 0, logger.errorCount(), "the error is returned, not logged")
 }
 
 func TestEventBroadcasterPermanentTrigger_Supports_AlwaysTrue(t *testing.T) {
@@ -233,13 +237,10 @@ func TestEventBroadcasterPermanentTrigger_Reload_PopulatesConfigurationSnapshot(
 	router := &fakeRouter{matched: []*broadcaster.Broadcaster{b}}
 	manager := &fakeBroadcasterConfigurationConfigurationManager{}
 	producer := &fakeProducer{supportedType: broadcaster.TypeHTTP}
-	logger := &recordingLogger{}
-	logging.SetDefaultLogger(logger)
 	trg := NewEventBroadcasterPermanentTrigger(router, []broadcast.Producer{producer}, manager)
 
-	require.NoError(t, trg.Process(context.Background(), stubEvent{}))
-	assert.Equal(t, 0, producer.produced, "before Reload the configuration snapshot is empty")
-	assert.Equal(t, 1, logger.errorCount())
+	require.Error(t, trg.Process(context.Background(), stubEvent{}), "before Reload the configuration snapshot is empty")
+	assert.Equal(t, 0, producer.produced)
 
 	manager.configurations = []broadcaster.Configuration{fakeConfiguration{id: configurationID, typ: broadcaster.TypeHTTP}}
 	require.NoError(t, trg.Reload(context.Background()))

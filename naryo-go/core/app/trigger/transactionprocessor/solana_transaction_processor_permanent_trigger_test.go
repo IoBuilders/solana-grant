@@ -4,21 +4,23 @@ package transactionprocessor
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/trigger"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/trigger"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // --- stubs ---
 
 type stubEvent struct{}
 
+func (stubEvent) EventID() uuid.UUID    { return uuid.New() }
 func (stubEvent) EventType() event.Type { return event.TypeSlot }
 func (stubEvent) NodeID() uuid.UUID     { return uuid.Nil }
 
@@ -57,13 +59,18 @@ type fakeDispatcher struct {
 	dispatched []event.Event
 }
 
-func (d *fakeDispatcher) Dispatch(_ context.Context, e event.Event) {
+func (d *fakeDispatcher) Dispatch(_ context.Context, e event.Event) error {
 	d.dispatched = append(d.dispatched, e)
+	return nil
 }
 
 func (d *fakeDispatcher) AddTrigger(trigger.Trigger) {}
 
-func (d *fakeDispatcher) RemoveExpired() {}
+// EventTriggers and DecodeEvent are not used by these tests.
+func (d *fakeDispatcher) EventTriggers(event.Event) map[string]trigger.Trigger { return nil }
+func (d *fakeDispatcher) DecodeEvent(eventType string, _ []byte) (event.Event, error) {
+	return nil, errors.New("fakeDispatcher: DecodeEvent not supported: " + eventType)
+}
 
 // --- helpers ---
 
@@ -109,6 +116,13 @@ func mustSolanaBlockEvent(t *testing.T, nodeID uuid.UUID, transactions []event.S
 	return b
 }
 
+func mustSolanaRawTransactionEvent(t *testing.T, nodeID uuid.UUID, signature string, accounts []string, errPayload *string) event.SolanaRawTransactionEvent {
+	t.Helper()
+	tx, err := event.NewSolanaRawTransactionEvent(nodeID, signature, 42, nil, accounts, nil, errPayload)
+	require.NoError(t, err)
+	return tx
+}
+
 // --- tests ---
 
 func TestSolanaTransactionProcessorPermanentTrigger_Process_DispatchesMatchingTransaction(t *testing.T) {
@@ -120,7 +134,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_DispatchesMatchingTr
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -128,10 +142,13 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_DispatchesMatchingTr
 	require.Len(t, dispatcher.dispatched, 1)
 	dispatched, ok := dispatcher.dispatched[0].(event.SolanaTransactionEvent)
 	require.True(t, ok)
-	assert.Equal(t, "sig-123", dispatched.Signature)
+	assert.Equal(t, "sig-123", dispatched.Signature())
 }
 
-func TestSolanaTransactionProcessorPermanentTrigger_Process_DispatchesOncePerMatchingFilter(t *testing.T) {
+// A transaction matching several filters is dispatched once, not once per
+// filter: the event carries no filter, so further copies would only
+// duplicate the same broadcast and store write.
+func TestSolanaTransactionProcessorPermanentTrigger_Process_SeveralMatchingFilters_DispatchesOnce(t *testing.T) {
 	nodeID := uuid.New()
 	tx := mustSolanaTransaction(t, nodeID, "sig-123")
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
@@ -141,12 +158,12 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_DispatchesOncePerMat
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f1, f2}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
 	require.NoError(t, err)
-	assert.Len(t, dispatcher.dispatched, 2)
+	assert.Len(t, dispatcher.dispatched, 1)
 }
 
 func TestSolanaTransactionProcessorPermanentTrigger_Process_NoMatch_DoesNotDispatch(t *testing.T) {
@@ -158,7 +175,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_NoMatch_DoesNotDispa
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -171,7 +188,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_SkipsEmptyBlock(t *t
 	blockEvent := mustSolanaBlockEvent(t, nodeID, nil)
 
 	filterManager := &fakeFilterConfigurationManager{}
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -186,7 +203,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_NoActiveFilters_Does
 
 	filterManager := &fakeFilterConfigurationManager{}
 	dispatcher := &fakeDispatcher{}
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -206,7 +223,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_IgnoresFiltersFromOt
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{otherNodeFilter, eventFilter}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err = trg.Process(context.Background(), blockEvent)
 
@@ -216,7 +233,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_IgnoresFiltersFromOt
 
 func TestSolanaTransactionProcessorPermanentTrigger_Process_IgnoresUnsupportedEvent(t *testing.T) {
 	filterManager := &fakeFilterConfigurationManager{}
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), stubEvent{})
 
@@ -233,7 +250,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_AddressesFilter_Matc
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -250,7 +267,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_AddressesFilter_NoMa
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -267,7 +284,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_FailedTransaction_De
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -275,8 +292,8 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_FailedTransaction_De
 	require.Len(t, dispatcher.dispatched, 1)
 	dispatched, ok := dispatcher.dispatched[0].(event.SolanaTransactionEvent)
 	require.True(t, ok)
-	require.NotNil(t, dispatched.DecodedReason)
-	assert.Equal(t, "AccountInUse", *dispatched.DecodedReason)
+	require.NotNil(t, dispatched.DecodedReason())
+	assert.Equal(t, "AccountInUse", *dispatched.DecodedReason())
 }
 
 func TestSolanaTransactionProcessorPermanentTrigger_Process_NonFailedTransaction_DispatchedWithoutDecodedReason(t *testing.T) {
@@ -288,7 +305,7 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_NonFailedTransaction
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dispatcher := &fakeDispatcher{}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{})
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
 
@@ -296,10 +313,10 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_NonFailedTransaction
 	require.Len(t, dispatcher.dispatched, 1)
 	dispatched, ok := dispatcher.dispatched[0].(event.SolanaTransactionEvent)
 	require.True(t, ok)
-	assert.Nil(t, dispatched.DecodedReason)
+	assert.Nil(t, dispatched.DecodedReason())
 }
 
-func TestSolanaTransactionProcessorPermanentTrigger_Process_RegistryLoadError_StillDispatchesUndecorated(t *testing.T) {
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RegistryLoadError_ReturnsErrorWithoutDispatching(t *testing.T) {
 	nodeID := uuid.New()
 	tx := mustSolanaTransactionWithErr(t, nodeID, "sig-123", `{"InstructionError":[0,{"Custom":6002}]}`)
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
@@ -309,22 +326,232 @@ func TestSolanaTransactionProcessorPermanentTrigger_Process_RegistryLoadError_St
 	dispatcher := &fakeDispatcher{}
 	registryManager := &fakeProgramErrorRegistryConfigurationManager{err: assert.AnError}
 
-	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, registryManager)
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, registryManager, nil)
 
 	err := trg.Process(context.Background(), blockEvent)
+
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RegistryLoadError_StopsAtFailingTransaction(t *testing.T) {
+	nodeID := uuid.New()
+	failed := mustSolanaTransactionWithErr(t, nodeID, "sig-123", `{"InstructionError":[0,{"Custom":6002}]}`)
+	next := mustSolanaTransaction(t, nodeID, "sig-456")
+	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{failed, next})
+
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{
+		mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123"),
+		mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-456"),
+	}}
+	dispatcher := &fakeDispatcher{}
+	registryManager := &fakeProgramErrorRegistryConfigurationManager{err: assert.AnError}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, registryManager, nil)
+
+	err := trg.Process(context.Background(), blockEvent)
+
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Empty(t, dispatcher.dispatched, "the transactions after the failing one are not processed")
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_NonFailedTransaction_DoesNotLoadRegistry(t *testing.T) {
+	nodeID := uuid.New()
+	tx := mustSolanaTransaction(t, nodeID, "sig-123")
+	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+	registryManager := &fakeProgramErrorRegistryConfigurationManager{err: assert.AnError}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, registryManager, nil)
+
+	require.NoError(t, trg.Process(context.Background(), blockEvent), "a broken registry only matters for failed transactions")
+	assert.Len(t, dispatcher.dispatched, 1)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Supports(t *testing.T) {
+	trg := NewSolanaTransactionProcessorPermanentTrigger(&fakeFilterConfigurationManager{}, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	assert.True(t, trg.Supports(mustSolanaBlockEvent(t, uuid.New(), nil)))
+	assert.True(t, trg.Supports(mustSolanaRawTransactionEvent(t, uuid.New(), "sig-123", nil, nil)))
+	assert.False(t, trg.Supports(stubEvent{}))
+}
+
+// --- raw transaction events ---
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_DispatchesMatchingTransaction(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
 
 	require.NoError(t, err)
 	require.Len(t, dispatcher.dispatched, 1)
 	dispatched, ok := dispatcher.dispatched[0].(event.SolanaTransactionEvent)
-	require.True(t, ok)
-	assert.Nil(t, dispatched.DecodedReason)
+	require.True(t, ok, "a raw transaction is dispatched as a SolanaTransactionEvent, got %T", dispatcher.dispatched[0])
+	assert.Equal(t, "sig-123", dispatched.Signature())
+	assert.Equal(t, nodeID, dispatched.NodeID())
+	assert.Equal(t, uint64(42), dispatched.Slot())
 }
 
-func TestSolanaTransactionProcessorPermanentTrigger_Supports(t *testing.T) {
-	trg := NewSolanaTransactionProcessorPermanentTrigger(&fakeFilterConfigurationManager{}, &fakeDispatcher{}, &fakeProgramErrorRegistryConfigurationManager{})
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_SeveralMatchingFilters_DispatchesOnce(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
 
-	assert.True(t, trg.Supports(mustSolanaBlockEvent(t, uuid.New(), nil)))
-	assert.False(t, trg.Supports(stubEvent{}))
+	f1 := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	f2 := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f1, f2}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.Len(t, dispatcher.dispatched, 1)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_NoMatch_DoesNotDispatch(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-other")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.True(t, filterManager.loadCalled)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_NoActiveFilters_DoesNotDispatch(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
+
+	filterManager := &fakeFilterConfigurationManager{}
+	dispatcher := &fakeDispatcher{}
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_IgnoresFiltersFromOtherNodesAndOtherTypes(t *testing.T) {
+	nodeID := uuid.New()
+	otherNodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
+
+	otherNodeFilter := mustTransactionFilter(t, otherNodeID, filter.IdentifierTypeHash, "sig-123")
+	eventFilter, err := filter.NewEventFilter(uuid.New(), mustFilterName(t, "event-filter"), nodeID, filter.ScopeGlobal, nil, stubSpecification{}, nil, nil)
+	require.NoError(t, err)
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{otherNodeFilter, eventFilter}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err = trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_FilterLoadError_ReturnsError(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, nil)
+
+	filterManager := &fakeFilterConfigurationManager{err: assert.AnError}
+	dispatcher := &fakeDispatcher{}
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_AddressesFilter_MatchesWhenAllAccountsPresent(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", []string{"acc-1", "acc-2"}, nil)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeAddresses, "acc-1", "acc-2")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.Len(t, dispatcher.dispatched, 1)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_AddressesFilter_NoMatchWhenOneAccountMissing(t *testing.T) {
+	nodeID := uuid.New()
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", []string{"acc-1"}, nil)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeAddresses, "acc-1", "acc-2")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	assert.Empty(t, dispatcher.dispatched)
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_FailedTransaction_DecoratesWithDecodedReason(t *testing.T) {
+	nodeID := uuid.New()
+	errPayload := `"AccountInUse"`
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, &errPayload)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, &fakeProgramErrorRegistryConfigurationManager{}, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.NoError(t, err)
+	require.Len(t, dispatcher.dispatched, 1)
+	dispatched, ok := dispatcher.dispatched[0].(event.SolanaTransactionEvent)
+	require.True(t, ok, "a raw transaction is dispatched as a SolanaTransactionEvent, got %T", dispatcher.dispatched[0])
+	require.NotNil(t, dispatched.DecodedReason())
+	assert.Equal(t, "AccountInUse", *dispatched.DecodedReason())
+}
+
+func TestSolanaTransactionProcessorPermanentTrigger_Process_RawTransaction_RegistryLoadError_ReturnsErrorWithoutDispatching(t *testing.T) {
+	nodeID := uuid.New()
+	errPayload := `{"InstructionError":[0,{"Custom":6002}]}`
+	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig-123", nil, &errPayload)
+
+	f := mustTransactionFilter(t, nodeID, filter.IdentifierTypeHash, "sig-123")
+	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
+	dispatcher := &fakeDispatcher{}
+	registryManager := &fakeProgramErrorRegistryConfigurationManager{err: assert.AnError}
+
+	trg := NewSolanaTransactionProcessorPermanentTrigger(filterManager, dispatcher, registryManager, nil)
+
+	err := trg.Process(context.Background(), rawTx)
+
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Empty(t, dispatcher.dispatched)
 }
 
 // stubSpecification is a minimal filter.Specification, used only to build a
@@ -334,3 +561,6 @@ type stubSpecification struct{}
 func (stubSpecification) Strategy() filter.Strategy        { return "STUB" }
 func (stubSpecification) EventName() string                { return "stub-event" }
 func (stubSpecification) Matches(event.ContractEvent) bool { return false }
+func (stubSpecification) Addresses() []string {
+	return nil
+}

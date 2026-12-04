@@ -1,7 +1,7 @@
 package descriptor
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
 )
 
 type BroadcasterConfiguration interface {

@@ -3,9 +3,9 @@ package solana
 import (
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // SPL Token / Token-2022 instruction names. The names match the canonical
@@ -198,6 +198,13 @@ func (s SplNativeSpecification) EventName() string {
 // routing — that only applies to Anchor-strategy specifications.
 func (s SplNativeSpecification) Matches(event.ContractEvent) bool {
 	return false
+}
+
+func (s SplNativeSpecification) Addresses() []string {
+	if s.MintAddress != nil {
+		return []string{*s.MintAddress}
+	}
+	return nil
 }
 
 var _ filter.Specification = SplNativeSpecification{}

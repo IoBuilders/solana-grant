@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store/feature"
 )
 
 func newEventFeature(t *testing.T) feature.Configuration {
@@ -53,9 +53,6 @@ func TestActiveConfiguration_New(t *testing.T) {
 		got, found := cfg.Feature(feature.TypeEvent)
 		assert.True(t, found)
 		assert.Equal(t, eventFeature, got)
-
-		_, found = cfg.Feature(feature.TypeFilterSync)
-		assert.False(t, found)
 	})
 
 	t.Run("NilNodeID", func(t *testing.T) {
@@ -82,15 +79,6 @@ func TestActiveConfiguration_New(t *testing.T) {
 	t.Run("NilFeature", func(t *testing.T) {
 		_, err := NewActiveConfiguration(uuid.New(), TypeGorm, map[feature.Type]feature.Configuration{
 			feature.TypeEvent: nil,
-		})
-		assert.ErrorIs(t, err, domainerrors.ErrValidation)
-	})
-
-	// A feature filed under the wrong key would make Feature() return
-	// something the caller then type-asserts to the wrong shape.
-	t.Run("FeatureRegisteredUnderMismatchedKey", func(t *testing.T) {
-		_, err := NewActiveConfiguration(uuid.New(), TypeGorm, map[feature.Type]feature.Configuration{
-			feature.TypeFilterSync: newEventFeature(t),
 		})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})

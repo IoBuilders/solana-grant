@@ -3,8 +3,8 @@ package config
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka/app/sourceprovider"
 )
 
 type EnvKafkaBroadcasterSourceProvider struct {

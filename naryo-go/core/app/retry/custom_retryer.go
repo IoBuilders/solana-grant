@@ -4,11 +4,29 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/logging"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/logging"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 )
+
+type Attempt struct {
+	n          *atomic.Int64
+	resetDelay *atomic.Bool
+}
+
+func (a Attempt) Number() int {
+	return int(a.n.Load())
+}
+
+// Reset starts the retries over, as if this were the first attempt: the
+// attempt number goes back to 1, and if this attempt fails, the retryer waits
+// the initial delay before the next one instead of the delay it had grown to.
+func (a Attempt) Reset() {
+	a.n.Store(1)
+	a.resetDelay.Store(true)
+}
 
 type CustomRetryer struct {
 }
@@ -17,7 +35,7 @@ func NewCustomRetryer() CustomRetryer {
 	return CustomRetryer{}
 }
 
-func (r CustomRetryer) Execute(ctx context.Context, opts Options, fn func(ctx context.Context) (any, error)) (any, error) {
+func (r CustomRetryer) Execute(ctx context.Context, opts Options, fn func(ctx context.Context, attempt Attempt) (any, error)) (any, error) {
 	if err := validateOpts(opts); err != nil {
 		return nil, err
 	}
@@ -25,23 +43,31 @@ func (r CustomRetryer) Execute(ctx context.Context, opts Options, fn func(ctx co
 	var result any
 	var currentDelay = opts.delay
 
-	for i := 0; i < opts.maxAttempts; i++ {
-
-		if result, err = fn(ctx); err == nil || shouldExcludeError(opts, err) {
+	var i atomic.Int64
+	i.Store(1)
+	var resetDelay atomic.Bool
+	attempt := Attempt{n: &i, resetDelay: &resetDelay}
+	for {
+		if result, err = fn(ctx, attempt); err == nil || shouldExcludeError(opts, err) {
 			if err != nil {
-				executeFailAttemptFunction(ctx, opts, err, i+1)
+				executeFailAttemptFunction(ctx, opts, err, attempt.Number())
 			}
 			return result, err // Success or error exclusion
 		}
 
-		executeFailAttemptFunction(ctx, opts, err, i+1)
+		executeFailAttemptFunction(ctx, opts, err, attempt.Number())
+
+		// The attempt reset the retries, so the backoff starts over too
+		if resetDelay.Swap(false) {
+			currentDelay = opts.delay
+		}
 
 		// Last attempt
-		if i == opts.maxAttempts-1 {
+		if attempt.Number() == opts.maxAttempts {
 			break
 		}
 
-		logging.DebugWithCtx(ctx, fmt.Sprintf("attempt %d failed. Error was: %s. Retrying in %v seconds...", i+1, err, currentDelay))
+		logging.DebugWithCtx(ctx, fmt.Sprintf("attempt %d failed. Error was: %s. Retrying in %v seconds...", attempt.Number(), err, currentDelay))
 
 		select {
 		case <-time.After(currentDelay):
@@ -55,12 +81,17 @@ func (r CustomRetryer) Execute(ctx context.Context, opts Options, fn func(ctx co
 		if opts.maxDelay > 0 && currentDelay > opts.maxDelay {
 			currentDelay = opts.maxDelay
 		}
+		i.Add(1)
 	}
 	logging.ErrorWithCtx(ctx, fmt.Sprintf("last attempt failed after %d attempts", opts.maxAttempts), "error", err)
 	return nil, err
 }
 
 func shouldExcludeError(opts Options, err error) bool {
+	var nonRetryable NonRetryableError
+	if errors.As(err, &nonRetryable) {
+		return true
+	}
 	for _, e := range opts.exclude {
 		if errors.Is(err, e) {
 			return true
@@ -96,17 +127,20 @@ func validateOpts(opts Options) error {
 	return nil
 }
 
+// FromRetryConfiguration builds Options from rc, then applies overrides in
+// order, so a caller can replace any of rc's values (e.g. WithMaxAttempts).
 func FromRetryConfiguration(
 	rc *common.RetryConfiguration,
 	exclude []error,
 	failAttemptFunc func(ctx context.Context, attempt int, err error) error,
+	overrides ...OptionConfig,
 ) Options {
-	return NewOptions(
+	return NewOptions(append([]OptionConfig{
 		WithMaxAttempts(rc.MaxRetries),
 		WithDelay(rc.InitialDelay),
 		WithMaxDelay(rc.MaxDelay),
 		WithMultiplier(rc.Multiplier),
 		WithExclude(exclude),
 		WithFailAttemptFunc(failAttemptFunc),
-	)
+	}, overrides...)...)
 }

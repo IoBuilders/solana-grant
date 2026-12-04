@@ -1,4 +1,7 @@
 naryo:
+  logging:
+    level: ${LOGGING_LEVEL:INFO}
+    format: ${LOGGING_FORMAT:text} # text|json
   httpClient:
     maxIdleConnections: 10
     keepAliveDuration: 30s
@@ -13,15 +16,36 @@ naryo:
     - id: "00000000-0000-0000-0000-000000000001"
       name: "solana-node"
       type: "SOLANA"
+      # Optional. Commitment level the chain is read at and events are stamped
+      # with: UNCONFIRMED | CONFIRMED | FINALIZED (default CONFIRMED). UNCONFIRMED
+      # is GRPC-only: POLL nodes need at least CONFIRMED.
+      commitment: "${SOLANA_NODE_COMMITMENT:CONFIRMED}"
       connection:
         type: "HTTP"
         endpoint:
           url: "${SOLANA_NODE_URL:http://localhost:8899}"
+        # How the node's subscriber retries a failed RPC call. It has no
+        # maxRetries: the subscriber never gives up while the node is down.
         retry:
-          maxRetries: 5
           initialDelay: 1s
           maxDelay: 30s
           multiplier: 2.0
+        # Optional, HTTP only. The RPC quota of the node's provider, checked
+        # bucket by bucket: the first bucket listing a method (or matchAll)
+        # applies to it, and a method in no bucket isn't limited.
+        # requestsPerMinute 0 means unlimited. A call over budget waits for its
+        # bucket, and a 429 makes it wait for the provider's reset. Not allowed
+        # on a GRPC node's connection (put it on backfillRpc.connection instead).
+        # rateLimit:
+        #   # Header holding when a 429's limit resets: seconds | unix-timestamp
+        #   # (default seconds). The wait is stretched by retryAfterMultiplier (>= 1, default 1).
+        #   retryAfterHeader: "${SOLANA_RPC_RETRY_AFTER_HEADER:}"
+        #   retryAfterHeaderFormat: "${SOLANA_RPC_RETRY_AFTER_FORMAT:seconds}"
+        #   retryAfterMultiplier: 1.0
+        #   buckets:
+        #     - name: "DEFAULT"
+        #       requestsPerMinute: ${SOLANA_RPC_RPM:0}
+        #       matchAll: true
       subscription:
         method: "POLL"
         initialSlot: 0
@@ -29,156 +53,29 @@ naryo:
 
   # Optional. Per-program Anchor Custom(u32) error code -> name tables, used
   # as a decode-time fallback when a failed transaction's own log line is
-  # missing or truncated -- never required for decoding to proceed.
-  #
-  # Manual test entry: code 0 here isn't one of the deploy program's own
-  # declared Anchor errors (see programs/deploy/src/errors.rs -- it only
-  # declares MintAuthorityMustBeSigner=6000 and InvalidMintAccountSize=6001).
-  # It maps the *System Program's* AccountAlreadyInUse code, which surfaces
-  # as Custom(0) attributed to the deploy program because DecodedError looks
-  # up the registry by the top-level instruction's program ID (the one
-  # Anchor-invoked), not the CPI target that actually threw. A duplicate
-  # deploy_mint call for an already-allocated mint reproduces this exact
-  # code with no Anchor log line, so it's a real decode-time fallback case.
-  programErrors:
-    - programId: "HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq"
-      codes:
-        - name: "AccountAlreadyInUse"
-          code: 0
-
-  filters:
-    - id: "815e1253-74e7-4e08-8e5f-65761739542b"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "MintDeployed(address,address,uint8,string,string,string,option<string>,uint64,uint64)"
-      statuses:
-        - "CONFIRMED"
-    - id: "5f90ed1a-1a8a-41dd-b53f-635c607d8104"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "FactoryInitialized(address)"
-      statuses:
-        - "CONFIRMED"
-    - id: "1d7ab021-1d49-4012-93bc-e4a4874b534a"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "AssetClassCreated(uint64,address,address)"
-      statuses:
-        - "CONFIRMED"
-    - id: "dc46d207-49b4-4090-a913-91ae4ae64357"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "AssetClassVersionInitialized(uint64,uint64,address)"
-      statuses:
-        - "CONFIRMED"
-    - id: "28feabcf-ad30-4eba-84cc-d47ed2d79268"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "AssetClassVersionFunctionalitiesEnabled(uint64,uint64,uint16[],address)"
-      statuses:
-        - "CONFIRMED"
-    - id: "e2746809-361f-4e7b-867b-209cb93c727c"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "AssetClassVersionFinalized(uint64,uint64,address)"
-      statuses:
-        - "CONFIRMED"
-    - id: "d490f2a6-666e-4aaa-8183-a5d5b1da4efd"
-      type: "EVENT"
-      name: "event-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      scope: "CONTRACT"
-      contractAddress: "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ"
-      specification:
-        strategy: "ANCHOR"
-        source: "EMIT_CPI"
-        signature: "Issued(address,address,address,uint64)"
-      statuses:
-        - "CONFIRMED"
-
-    # Manual test filter: catches any failed transaction touching the deploy
-    # program (e.g. a second deploy_mint call for a mint that's already
-    # deployed), so DecodedError's revert-reason decoding shows up on the
-    # /transactions broadcast below.
-    - id: "bf8f5397-9bf6-47e7-b86a-c27fcfe49a10"
-      type: "TRANSACTION"
-      name: "failed-transaction-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      identifierType: "ADDRESSES"
-      value:
-        - "HCe5Um7ThFBzDSyn256EPQvyr6jy6E66ydzZ5hMta3Tq"
-      statuses:
-        - "FAILED"
-    - id: "960d0505-b953-4f1e-b3cf-9c23b7690484"
-      type: "TRANSACTION"
-      name: "failed-transaction-filter"
-      nodeId: "00000000-0000-0000-0000-000000000001"
-      identifierType: "ADDRESSES"
-      value:
-        - "FEY9E77nH7R1gLGNxkhYKchJpB6MgpMrWMhkNXrNhzR5"
-      statuses:
-        - "FAILED"
+  # missing or truncated. Omitting this section still decodes every
+  # built-in Solana error and every custom error whose log line survived.
+  # programErrors:
+  #   - programId: "SettLement1111111111111111111111111111111"
+  #     codes:
+  #       - name: "NotSettlementOperator"
+  #         code: 6002
+  #       - name: "InsufficientBalance"
+  #         code: 6010
 
   broadcasting:
     configuration:
       - id: "00000000-0000-0000-0000-000000000002"
         type: "HTTP"
         endpoint:
-          url: "http://localhost:8081"
-        retry:
-          maxRetries: 5
-          initialDelay: 1s
-          maxDelay: 30s
-          multiplier: 2.0
+          url: "${BROADCASTER_URL:http://localhost:8080}"
     broadcasters:
       - id: "00000000-0000-0000-0000-000000000003"
         configurationId: "00000000-0000-0000-0000-000000000002"
         target:
-          type: "CONTRACT_EVENT"
+          type: "BLOCK"
           destinations:
-            - "/contract-events"
-      - id: "00000000-0000-0000-0000-000000000004"
-        configurationId: "00000000-0000-0000-0000-000000000002"
-        target:
-          type: "TRANSACTION"
-          destinations:
-            - "/transactions"
+            - "/events"
 
   stores:
     - nodeId: "00000000-0000-0000-0000-000000000001"
@@ -193,13 +90,62 @@ naryo:
               destination: "transactions"
             - type: "CONTRACT_EVENT"
               destination: "contract-events"
-        - type: "FILTER_SYNC"
-          destination: "filters"
-        - type: "LATEST_BLOCK"
-          destination: "latest_blocks"
+
+  # Optional. Retry policy of the triggers that process each event (fetching a
+  # block, storing, broadcasting, ...). Each level overrides only the keys it
+  # sets: built-in (5 attempts, 1s, 30s, 2.0) -> default -> the trigger's own
+  # entry. Triggers: slotProcessor, transactionProcessor,
+  # contractEventProcessor, eventStore, latestBlockStore, eventBroadcaster,
+  # dynamicFilter.
+  retry:
+    triggers:
+      default:
+        # Attempts per event, the first one included. Once they run out the
+        # error is logged and the node moves on, skipping that event.
+        maxRetries: 5
+        initialDelay: 1s
+        maxDelay: 30s
+        multiplier: 2.0
+      # eventStore:
+      #   maxRetries: 10
 
   database:
     url: "${DATABASE_URL:postgres://postgres:postgres@localhost:5432/naryo?sslmode=disable}"
 
   server:
     port: "${SERVER_PORT:8060}"
+    health:
+      subscriptionThreshold: ${SERVER_HEALTH_SUBSCRIPTION_THRESHOLD:1m}
+      checkTimeout: ${SERVER_HEALTH_CHECK_TIMEOUT:1s}
+
+  otel:
+    service:
+      name: ${OTEL_SERVICE_NAME}
+    resource:
+      attributes: ${OTEL_RESOURCE_ATTRIBUTES}
+    global:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      protocol: ${OTEL_EXPORTER_OTLP_PROTOCOL}
+      headers: ${OTEL_EXPORTER_OTLP_HEADERS}
+      insecure: ${OTEL_EXPORTER_OTLP_INSECURE}
+    logs:
+      exporter: ${OTEL_LOGS_EXPORTER:none}
+      endpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT}
+      protocol: ${OTEL_EXPORTER_OTLP_LOGS_PROTOCOL}
+      headers: ${OTEL_EXPORTER_OTLP_LOGS_HEADERS}
+      insecure: ${OTEL_EXPORTER_OTLP_LOGS_INSECURE}
+    traces:
+      exporter: ${OTEL_TRACES_EXPORTER:none}
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}
+      protocol: ${OTEL_EXPORTER_OTLP_TRACES_PROTOCOL}
+      headers: ${OTEL_EXPORTER_OTLP_TRACES_HEADERS}
+      insecure: ${OTEL_EXPORTER_OTLP_TRACES_INSECURE}
+    metrics:
+      exporter: ${OTEL_METRICS_EXPORTER:none}
+      endpoint: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT}
+      protocol: ${OTEL_EXPORTER_OTLP_METRICS_PROTOCOL}
+      headers: ${OTEL_EXPORTER_OTLP_METRICS_HEADERS}
+      insecure: ${OTEL_EXPORTER_OTLP_METRICS_INSECURE}
+      interval: ${OTEL_METRIC_EXPORT_INTERVAL}
+      prometheusHost: ${OTEL_EXPORTER_PROMETHEUS_HOST} # An endpoint /metrics is created in host:port when metrics exporter(OTEL_METRICS_EXPORTER) is prometheus
+      prometheusPort: ${OTEL_EXPORTER_PROMETHEUS_PORT}

@@ -6,16 +6,17 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // TransactionHandler processes a single BlockTransaction extracted from a
 // BlockEvent against the currently active TransactionFilters. Concrete
 // TransactionProcessorPermanentTrigger implementations supply their own
-// chain-specific matching and dispatch rule.
-type TransactionHandler func(ctx context.Context, tx event.BlockTransaction, filters []*filter.TransactionFilter)
+// chain-specific matching and dispatch rule. A returned error stops the rest
+// of the event from being processed and is returned by process.
+type TransactionHandler func(ctx context.Context, tx event.BlockTransaction, filters []*filter.TransactionFilter) error
 
 // TransactionProcessorPermanentTrigger is the base processing contract
 // shared by every chain-specific transaction processor: a block with no
@@ -33,8 +34,16 @@ type TransactionProcessorPermanentTrigger struct {
 // process loads the currently active TRANSACTION filters and hands every
 // one of e's transactions, together with that filter set, to handle. A
 // block with no transactions is skipped entirely, without loading filters.
-func (t TransactionProcessorPermanentTrigger) process(ctx context.Context, e event.BlockEvent, handle TransactionHandler) error {
-	transactions := e.Transactions()
+func (t TransactionProcessorPermanentTrigger) process(ctx context.Context, e event.Event, handle TransactionHandler) error {
+	var transactions []event.BlockTransaction
+	switch v := e.(type) {
+	case event.BlockEvent:
+		transactions = v.Transactions()
+	case event.RawTransactionEvent:
+		transactions = []event.BlockTransaction{v.Transaction()}
+	default:
+		return nil
+	}
 	if len(transactions) == 0 {
 		return nil
 	}
@@ -48,7 +57,9 @@ func (t TransactionProcessorPermanentTrigger) process(ctx context.Context, e eve
 	}
 
 	for _, tx := range transactions {
-		handle(ctx, tx, filters)
+		if err := handle(ctx, tx, filters); err != nil {
+			return err
+		}
 	}
 	return nil
 }

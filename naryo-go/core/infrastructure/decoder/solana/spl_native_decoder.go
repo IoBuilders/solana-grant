@@ -3,11 +3,11 @@ package solanadecoder
 import (
 	"fmt"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/decoder"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter/solana"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/decoder"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
 // SplNativeDecoder decodes SPL Token / Token-2022 native instructions —

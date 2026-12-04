@@ -3,8 +3,8 @@ package config
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/sourceprovider"
 )
 
 type EnvDatabaseSourceProvider struct {

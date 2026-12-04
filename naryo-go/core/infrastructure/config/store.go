@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store/feature"
 )
 
 // StoreProperties is one entry of naryo.stores[]: how a single Node's ingested
@@ -82,12 +82,6 @@ func (f *StoreFeatureProperties) mapFeature() (feature.Type, feature.Configurati
 	switch featureType {
 	case feature.TypeEvent:
 		configuration, err := f.mapEventFeature()
-		return featureType, configuration, err
-	case feature.TypeFilterSync:
-		configuration, err := feature.NewFilterSyncConfiguration(feature.Destination(f.Destination))
-		return featureType, configuration, err
-	case feature.TypeLatestBlock:
-		configuration, err := feature.NewLatestBlockConfiguration(feature.Destination(f.Destination))
 		return featureType, configuration, err
 	default:
 		return "", nil, fmt.Errorf("store configuration: unsupported feature type %q", f.Type)

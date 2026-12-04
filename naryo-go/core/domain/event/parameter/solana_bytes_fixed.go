@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // SolanaBytesFixedParameter is the Solana implementation of a fixed-length
 // byte array argument, e.g. Anchor's [u8; N] IDL arrays or a 32-byte hash.

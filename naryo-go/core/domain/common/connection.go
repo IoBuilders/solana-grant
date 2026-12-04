@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // ConnectionType discriminates the transport a Node connection uses.
@@ -33,6 +33,7 @@ type Connection interface {
 	ConnectionType() ConnectionType
 	ConnectionEndpoint() *ConnectionEndpoint
 	RetryConfiguration() *RetryConfiguration
+	RateLimitConfiguration() *RateLimitConfiguration
 	Validate() error
 }
 
@@ -62,6 +63,11 @@ func (c *WsConnection) RetryConfiguration() *RetryConfiguration {
 	return c.Retry
 }
 
+// RateLimitConfiguration is always nil: a WS connection isn't rate limited.
+func (c *WsConnection) RateLimitConfiguration() *RateLimitConfiguration {
+	return nil
+}
+
 func (c *WsConnection) Validate() error {
 	if c.Endpoint.URL() == "" {
 		return domainerrors.NewEmptyFieldError("Endpoint", "WsConnection")
@@ -77,14 +83,16 @@ func (c *WsConnection) Validate() error {
 	return c.Retry.Validate()
 }
 
-// HttpConnection connects to a Node over HTTP (http, https).
+// HttpConnection connects to a Node over HTTP (http, https). A nil RateLimit
+// means its RPC calls aren't rate limited.
 type HttpConnection struct {
-	Endpoint *ConnectionEndpoint
-	Retry    *RetryConfiguration
+	Endpoint  *ConnectionEndpoint
+	Retry     *RetryConfiguration
+	RateLimit *RateLimitConfiguration
 }
 
-func NewHttpConnection(endpoint *ConnectionEndpoint, retry *RetryConfiguration) (*HttpConnection, error) {
-	c := &HttpConnection{Endpoint: endpoint, Retry: retry}
+func NewHttpConnection(endpoint *ConnectionEndpoint, retry *RetryConfiguration, rateLimit *RateLimitConfiguration) (*HttpConnection, error) {
+	c := &HttpConnection{Endpoint: endpoint, Retry: retry, RateLimit: rateLimit}
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -101,6 +109,10 @@ func (c *HttpConnection) ConnectionEndpoint() *ConnectionEndpoint {
 
 func (c *HttpConnection) RetryConfiguration() *RetryConfiguration {
 	return c.Retry
+}
+
+func (c *HttpConnection) RateLimitConfiguration() *RateLimitConfiguration {
+	return c.RateLimit
 }
 
 func (c *HttpConnection) Validate() error {

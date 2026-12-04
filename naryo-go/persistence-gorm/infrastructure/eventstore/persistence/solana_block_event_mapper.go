@@ -1,7 +1,7 @@
 package eventstorepersistence
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func FromSolanaBlockEventDomain(domain event.SolanaBlockEvent) (SolanaBlockEvent, error) {
@@ -15,9 +15,9 @@ func FromSolanaBlockEventDomain(domain event.SolanaBlockEvent) (SolanaBlockEvent
 	}
 	return SolanaBlockEvent{
 		NodeID:       domain.NodeID(),
-		Slot:         domain.Slot,
-		Blockhash:    domain.Blockhash,
-		BlockTime:    domain.BlockTime,
+		Slot:         domain.Slot(),
+		Blockhash:    domain.Blockhash(),
+		BlockTime:    domain.BlockTime(),
 		Transactions: transactions,
 	}, nil
 }

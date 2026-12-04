@@ -3,43 +3,42 @@ package trigger
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/store"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
-type LatestBlockStorePermanentTrigger[B event.BlockEvent] struct {
-	latestBlockStore   store.LatestBlockStore[B]
-	storeConfigmanager configurationmanager.StoreConfigurationManager
+type LatestBlockStorePermanentTrigger struct {
+	latestBlockStore store.LatestBlockStore
 }
 
-func NewLatestBlockStorePermanentTrigger[B event.BlockEvent](
-	latestBlockStore store.LatestBlockStore[B],
-	storeConfigmanager configurationmanager.StoreConfigurationManager,
-) *LatestBlockStorePermanentTrigger[B] {
-	return &LatestBlockStorePermanentTrigger[B]{
-		latestBlockStore:   latestBlockStore,
-		storeConfigmanager: storeConfigmanager,
+func NewLatestBlockStorePermanentTrigger(
+	latestBlockStore store.LatestBlockStore,
+) *LatestBlockStorePermanentTrigger {
+	return &LatestBlockStorePermanentTrigger{
+		latestBlockStore: latestBlockStore,
 	}
 }
 
-func (t *LatestBlockStorePermanentTrigger[B]) Process(ctx context.Context, e event.Event) error {
-	latestBlockFeatureConfig, err := getStoreFeatureConfigFromConfigManager[*feature.LatestBlockConfiguration](ctx, t.storeConfigmanager, feature.TypeLatestBlock, e.NodeID())
-	if err != nil || latestBlockFeatureConfig == nil {
-		return err
-	}
-	switch ev := e.(type) {
-	case B:
-		return t.latestBlockStore.Save(ctx, ev)
+// Process saves a block event's slot as the node's latest slot. A GRPC node's
+// raw transaction events are not saved: its slot checkpoint is the only writer
+// of its latest slot.
+func (t *LatestBlockStorePermanentTrigger) Process(ctx context.Context, e event.Event) error {
+	switch e.(type) {
+	case event.SolanaBlockEvent:
+		sb := e.(event.SolanaBlockEvent)
+		return t.latestBlockStore.Advance(ctx, sb.NodeID(), sb.Slot())
 	default:
 		return nil
 	}
 }
 
-func (t *LatestBlockStorePermanentTrigger[B]) Supports(e event.Event) bool {
-	_, ok := e.(B)
-	return ok
+func (t *LatestBlockStorePermanentTrigger) Supports(e event.Event) bool {
+	switch e.(type) {
+	case event.BlockEvent:
+		return true
+	default:
+		return false
+	}
 }
 
-var _ PermanentTrigger = (*LatestBlockStorePermanentTrigger[event.SolanaBlockEvent])(nil)
+var _ PermanentTrigger = (*LatestBlockStorePermanentTrigger)(nil)

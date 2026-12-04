@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func TestMapBlockEvent(t *testing.T) {
@@ -22,6 +22,8 @@ func TestMapBlockEvent(t *testing.T) {
 
 	payload := MapBlockEvent(e)
 
+	assert.NotEqual(t, uuid.Nil, payload.ID)
+	assert.Equal(t, e.EventID(), payload.ID)
 	assert.Equal(t, nodeID, payload.NodeID)
 	assert.Equal(t, uint64(42), payload.Slot)
 	assert.Equal(t, "Blockhash1", payload.Blockhash)

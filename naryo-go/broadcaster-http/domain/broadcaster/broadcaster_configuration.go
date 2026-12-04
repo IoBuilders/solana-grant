@@ -1,35 +1,33 @@
 package broadcaster
 
 import (
-	"time"
+	"fmt"
+	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/uuid"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/common"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
+// HTTPConfiguration is where an HTTP broadcaster posts its events. It has no
+// retry settings: the producer sends each request once and leaves retries to
+// the subscriber and RetryablePermanentTrigger.
 type HTTPConfiguration struct {
-	id         uuid.UUID
-	Connection *common.HttpConnection
+	id       uuid.UUID
+	Endpoint *common.ConnectionEndpoint
 }
 
 type httpConfigurationAdditionalProps struct {
 	Endpoint struct {
 		URL string `mapstructure:"url"`
 	} `mapstructure:"endpoint"`
-	Retry struct {
-		MaxRetries   int           `mapstructure:"maxRetries"`
-		InitialDelay time.Duration `mapstructure:"initialDelay"`
-		MaxDelay     time.Duration `mapstructure:"maxDelay"`
-		Multiplier   float64       `mapstructure:"multiplier"`
-	} `mapstructure:"retry"`
 }
 
-// NewHTTPConfiguration builds an HTTP Configuration, parsing an HttpConnection
-// out of domain.AdditionalProperties() (the "endpoint"/"retry" keys carried
-// through from the raw broadcaster configuration).
+// NewHTTPConfiguration builds an HTTP Configuration, parsing its endpoint out
+// of domain.AdditionalProperties() (the "endpoint" key carried through from the
+// raw broadcaster configuration).
 func NewHTTPConfiguration(domain corebroadcaster.Configuration) (*HTTPConfiguration, error) {
 	rawAdditionalProps := domain.AdditionalProperties()
 
@@ -45,22 +43,14 @@ func NewHTTPConfiguration(domain corebroadcaster.Configuration) (*HTTPConfigurat
 		return nil, err
 	}
 
-	connectionEndpoint, err := common.NewConnectionEndpointFromURL(additionalProps.Endpoint.URL)
-	if err != nil {
-		return nil, err
-	}
-	retry, err := common.NewRetryConfiguration(additionalProps.Retry.MaxRetries, additionalProps.Retry.InitialDelay, additionalProps.Retry.MaxDelay, additionalProps.Retry.Multiplier)
-	if err != nil {
-		return nil, err
-	}
-	connection, err := common.NewHttpConnection(connectionEndpoint, retry)
+	endpoint, err := common.NewConnectionEndpointFromURL(additionalProps.Endpoint.URL)
 	if err != nil {
 		return nil, err
 	}
 
 	c := &HTTPConfiguration{
-		id:         domain.ID(),
-		Connection: connection,
+		id:       domain.ID(),
+		Endpoint: endpoint,
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -80,16 +70,23 @@ func (c HTTPConfiguration) Validate() error {
 	if c.id == uuid.Nil {
 		return domainerrors.NewEmptyFieldError("ID", "HTTPConfiguration")
 	}
-	return c.Connection.Validate()
+	if c.Endpoint == nil || strings.TrimSpace(c.Endpoint.URL()) == "" {
+		return domainerrors.NewEmptyFieldError("Endpoint", "HTTPConfiguration")
+	}
+	switch scheme := c.Endpoint.Scheme(); scheme {
+	case "http", "https":
+		return nil
+	default:
+		return domainerrors.NewInvalidFieldError(
+			"Endpoint", "HTTPConfiguration",
+			fmt.Sprintf("invalid scheme %q for an HTTP broadcaster, must be http or https", scheme),
+		)
+	}
 }
 
 func (c HTTPConfiguration) AdditionalProperties() map[string]interface{} {
 	var props httpConfigurationAdditionalProps
-	props.Endpoint.URL = c.Connection.Endpoint.URL()
-	props.Retry.MaxRetries = c.Connection.Retry.MaxRetries
-	props.Retry.InitialDelay = c.Connection.Retry.InitialDelay
-	props.Retry.MaxDelay = c.Connection.Retry.MaxDelay
-	props.Retry.Multiplier = c.Connection.Retry.Multiplier
+	props.Endpoint.URL = c.Endpoint.URL()
 
 	additionalProperties := make(map[string]interface{})
 	if err := mapstructure.Decode(props, &additionalProperties); err != nil {

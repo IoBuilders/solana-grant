@@ -22,6 +22,7 @@ type EnvironmentProperties struct {
 	Filters       []*FilterProperties     `mapstructure:"filters"`
 	Stores        []*StoreProperties      `mapstructure:"stores"`
 	ProgramErrors ProgramErrors           `mapstructure:"programErrors"`
+	Retry         *RetryProperties        `mapstructure:"retry"`
 }
 
 func LoadConfig[P any](ctx context.Context, applicationYml string, rootProperty string) (*P, error) {
@@ -48,7 +49,6 @@ func LoadConfig[P any](ctx context.Context, applicationYml string, rootProperty 
 		))); err != nil {
 		return nil, fmt.Errorf("error unmarshalling embedded config: %w", err)
 	}
-	slog.InfoContext(ctx, "Loaded embedded application.yml")
 
 	configPath := os.Getenv("CONFIG_PATH")
 	if configPath != "" {

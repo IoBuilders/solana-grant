@@ -10,14 +10,15 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 
 	"ariga.io/atlas-provider-gorm/gormschema"
-
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/infrastructure/eventstore/persistence"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/eventstore/persistence"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/filter/persistence"
 )
 
 func GetSchema() (string, error) {
-	models := eventstorepersistence.Models()
+	models := slices.Concat(eventstorepersistence.Models(), filterpersistence.Models())
 	if len(models) == 0 {
 		return "", fmt.Errorf("no models found")
 	}

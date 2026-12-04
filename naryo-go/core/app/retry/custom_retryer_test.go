@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 )
 
 var defaultError = fmt.Errorf("test error")
@@ -16,7 +18,7 @@ var attempts = 0
 var successOnAttempt = 0
 var errorToReturn = defaultError
 
-var functionToRetry = func(ctx context.Context) (any, error) {
+var functionToRetry = func(ctx context.Context, attempt Attempt) (any, error) {
 	attempts++ // Use the number of attempts for the return value of the function for testing purposes
 	if successOnAttempt == attempts {
 		return attempts, nil
@@ -86,6 +88,58 @@ func TestCoreRetryer_Error_After_All_Attempts(t *testing.T) {
 	assert.Nil(t, returnedAttempts)
 	assert.Equal(t, err, errorToReturn)
 	assert.GreaterOrEqual(t, elapsed.Seconds(), 1.5)
+}
+
+func TestCoreRetryer_Error_After_All_Attempts_With_Reset(t *testing.T) {
+	attempts = 0 // Reset number of attempts
+	errorToReturn = defaultError
+	opts := NewOptions(WithDelay(1*time.Second), WithMaxAttempts(3), WithMultiplier(1))
+
+	start := time.Now()
+	var a Attempt
+	fn := func(ctx context.Context, attempt Attempt) (any, error) {
+		attempts++
+		if attempts == 2 {
+			attempt.Reset()
+		}
+		a = attempt
+		return nil, errorToReturn
+	}
+	returnedAttempts, err := retryer.Execute(context.Background(), opts, fn)
+	elapsed := time.Since(start)
+
+	assert.Equal(t, attempts, 4) // 5 attemps because we reset in attempt 2
+	assert.Equal(t, a.Number(), 3)
+	assert.Nil(t, returnedAttempts)
+	assert.Equal(t, err, errorToReturn)
+	assert.GreaterOrEqual(t, elapsed.Seconds(), 3.0)
+}
+
+// After a Reset, the next retry waits the initial delay again instead of the
+// delay the backoff had grown to.
+func TestCoreRetryer_Reset_Restarts_Delay(t *testing.T) {
+	opts := NewOptions(WithDelay(1*time.Second), WithMaxDelay(10*time.Second), WithMaxAttempts(5), WithMultiplier(3))
+	calls := 0
+	fn := func(ctx context.Context, attempt Attempt) (any, error) {
+		calls++
+		switch calls {
+		case 1:
+			return nil, defaultError // waits 1s, the delay grows to 3s
+		case 2:
+			attempt.Reset()          // recovered, then failed again
+			return nil, defaultError // waits 1s again, not 3s
+		}
+		return calls, nil
+	}
+
+	start := time.Now()
+	result, err := retryer.Execute(context.Background(), opts, fn)
+	elapsed := time.Since(start)
+
+	assert.NoError(t, err)
+	assert.Equal(t, 3, result)
+	assert.GreaterOrEqual(t, elapsed.Seconds(), 2.0)
+	assert.Less(t, elapsed.Seconds(), 3.0, "the retry after the reset must wait the initial delay")
 }
 
 func TestCoreRetryer_Exclude_Error(t *testing.T) {
@@ -395,4 +449,44 @@ func TestCoreRetryer_Error_On_Failed_Attempt_Func(t *testing.T) {
 	assert.Equal(t, attempts, successOnAttempt)
 	assert.Equal(t, returnedAttempts, successOnAttempt)
 	assert.Nil(t, err)
+}
+
+func TestCoreRetryer_NonRetryableError_StopsAfterFirstAttempt(t *testing.T) {
+	permanent := errors.New("permanent")
+	calls := 0
+	failed := map[int]error{}
+	opts := NewOptions(
+		WithMaxAttempts(3),
+		WithFailAttemptFunc(func(_ context.Context, attempt int, err error) error {
+			failed[attempt] = err
+			return nil
+		}),
+	)
+
+	start := time.Now()
+	_, err := retryer.Execute(context.Background(), opts, func(context.Context, Attempt) (any, error) {
+		calls++
+		return nil, fmt.Errorf("wrapped: %w", NewNonRetryableError(permanent))
+	})
+
+	assert.ErrorIs(t, err, permanent)
+	assert.Equal(t, 1, calls)
+	assert.Len(t, failed, 1)
+	assert.Less(t, time.Since(start).Seconds(), 1.0)
+}
+
+func TestNewNonRetryableError_Nil(t *testing.T) {
+	assert.NoError(t, NewNonRetryableError(nil))
+}
+
+func TestCoreRetryer_InfiniteRetries_StopsOnContextCancel(t *testing.T) {
+	rc := common.RetryConfiguration{MaxRetries: common.InfiniteRetries, InitialDelay: time.Second, MaxDelay: time.Second, Multiplier: 1}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+
+	_, err := retryer.Execute(ctx, FromRetryConfiguration(&rc, nil, nil), func(context.Context, Attempt) (any, error) {
+		return nil, defaultError
+	})
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }

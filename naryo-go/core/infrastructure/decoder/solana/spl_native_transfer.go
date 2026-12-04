@@ -1,6 +1,6 @@
 package solanadecoder
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // decodeAmountWithAuthority returns a decoder for the common
 // [account..., authority(+ optional multisig signers)] shape with a single

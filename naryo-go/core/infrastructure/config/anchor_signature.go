@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter/solana"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
 // anchorSignaturePattern matches an Ethereum-style event signature, e.g.

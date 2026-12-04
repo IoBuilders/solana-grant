@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 type Protocol string
@@ -38,7 +38,10 @@ type ConnectionEndpoint struct {
 	Host     string
 	Port     int
 	Path     string
-	Headers  map[string]string
+	// Query is the URL's raw query, without the "?", e.g. a provider's
+	// "api-key=..." parameter.
+	Query   string
+	Headers map[string]string
 }
 
 func NewConnectionEndpointFromURL(rawURL string) (*ConnectionEndpoint, error) {
@@ -86,12 +89,19 @@ func NewConnectionEndpoint(rawURL string, headers map[string]string) (*Connectio
 		Host:     u.Hostname(),
 		Port:     port,
 		Path:     path,
+		Query:    u.RawQuery,
 		Headers:  headers,
 	}, nil
 }
 
 // URL rebuilds the endpoint back into a URL string, omitting the port when it's the protocol default.
 func (e ConnectionEndpoint) URL() string {
+	return e.URLWithPath("")
+}
+
+// URLWithPath rebuilds the endpoint into a URL string with path appended to
+// the endpoint's own path, before its query.
+func (e ConnectionEndpoint) URLWithPath(path string) string {
 	result := fmt.Sprintf("%s://%s", strings.ToLower(string(e.Protocol)), e.Host)
 
 	if e.Port != defaultPort(e.Protocol) {
@@ -99,6 +109,12 @@ func (e ConnectionEndpoint) URL() string {
 	}
 	if e.Path != "" {
 		result += CleanPath(e.Path)
+	}
+	if path != "" {
+		result += CleanPath(path)
+	}
+	if e.Query != "" {
+		result += "?" + e.Query
 	}
 	return result
 }
