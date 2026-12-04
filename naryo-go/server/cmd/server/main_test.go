@@ -4,17 +4,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/observability/health"
 
-	coreconfig "gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/config"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/infrastructure/config"
+	coreconfig "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/config"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/config"
 )
 
 func TestDefaultConfigYAML_ParsesCorrectly(t *testing.T) {
@@ -41,10 +44,8 @@ func TestDefaultConfigYAML_ParsesCorrectly(t *testing.T) {
 
 	require.Len(t, cfg.Stores, 1)
 	assert.Equal(t, "GORM", cfg.Stores[0].Type)
-	require.Len(t, cfg.Stores[0].Features, 3)
+	require.Len(t, cfg.Stores[0].Features, 1)
 	assert.Equal(t, "EVENT", cfg.Stores[0].Features[0].Type)
-	assert.Equal(t, "FILTER_SYNC", cfg.Stores[0].Features[1].Type)
-	assert.Equal(t, "LATEST_BLOCK", cfg.Stores[0].Features[2].Type)
 }
 
 func TestDefaultConfigYAML_DatabaseSectionParsesCorrectly(t *testing.T) {
@@ -125,12 +126,197 @@ func TestResolveConfigPath_FlagNotGiven_LeavesConfigPathEnvUntouched(t *testing.
 	assert.Equal(t, "/already/set.yml", os.Getenv("CONFIG_PATH"))
 }
 
-func TestNewHealthMux_HealthEndpoint_ReturnsOK(t *testing.T) {
-	mux := newHealthMux()
-	req := httptest.NewRequest(http.MethodGet, "/health", nil)
-	rec := httptest.NewRecorder()
+// stubChecker is a health.Checker returning a fixed result, so the mux's
+// /health/status mapping can be tested without a database or a node.
+type stubChecker struct {
+	name   string
+	status health.Status
+	err    string
+}
 
-	mux.ServeHTTP(rec, req)
+func (c stubChecker) Name() string { return c.name }
+
+func (c stubChecker) Check(context.Context) health.CheckResult {
+	return health.CheckResult{Status: c.status, ResponseTime: "1ms", Error: c.err}
+}
+
+func newHealthRegistry(checkers ...health.Checker) *health.Registry {
+	registry := health.NewRegistry()
+	for _, c := range checkers {
+		registry.Register(c)
+	}
+	return registry
+}
+
+func serveHealth(t *testing.T, registry *health.Registry, method, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	newHealthMux(registry, time.Second).ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+	return rec
+}
+
+func decodeHealthResponse(t *testing.T, rec *httptest.ResponseRecorder) health.Response {
+	t.Helper()
+	var res health.Response
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&res))
+	return res
+}
+
+func TestNewHealthMux_Check_ReturnsOK(t *testing.T) {
+	// Liveness only: it never runs the checks, so a DOWN checker can't fail it.
+	registry := newHealthRegistry(stubChecker{name: "database", status: health.StatusDown, err: "ping failed"})
+
+	rec := serveHealth(t, registry, http.MethodGet, "/health/check")
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, rec.Body.String())
+}
+
+func TestNewHealthMux_Status(t *testing.T) {
+	t.Run("NoCheckersIsUp", func(t *testing.T) {
+		rec := serveHealth(t, newHealthRegistry(), http.MethodGet, "/health/status")
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		res := decodeHealthResponse(t, rec)
+		assert.Equal(t, health.StatusUp, res.Status)
+		assert.Empty(t, res.Checks)
+	})
+
+	t.Run("AllCheckersUpReturnsOK", func(t *testing.T) {
+		registry := newHealthRegistry(
+			stubChecker{name: "database", status: health.StatusUp},
+			stubChecker{name: "solana-subscription", status: health.StatusUp},
+		)
+
+		rec := serveHealth(t, registry, http.MethodGet, "/health/status")
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		res := decodeHealthResponse(t, rec)
+		assert.Equal(t, health.StatusUp, res.Status)
+		assert.False(t, res.Timestamp.IsZero())
+		require.Len(t, res.Checks, 2)
+		assert.Equal(t, health.StatusUp, res.Checks["database"].Status)
+		assert.Equal(t, "1ms", res.Checks["database"].ResponseTime)
+		assert.Equal(t, health.StatusUp, res.Checks["solana-subscription"].Status)
+	})
+
+	t.Run("AnyCheckerDownReturnsServiceUnavailable", func(t *testing.T) {
+		registry := newHealthRegistry(
+			stubChecker{name: "database", status: health.StatusUp},
+			stubChecker{name: "solana-subscription", status: health.StatusDown, err: "latest block/slot does not exist"},
+		)
+
+		rec := serveHealth(t, registry, http.MethodGet, "/health/status")
+
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		res := decodeHealthResponse(t, rec)
+		assert.Equal(t, health.StatusDown, res.Status)
+		require.Len(t, res.Checks, 2)
+		assert.Equal(t, health.StatusUp, res.Checks["database"].Status)
+		assert.Equal(t, health.StatusDown, res.Checks["solana-subscription"].Status)
+		assert.Equal(t, "latest block/slot does not exist", res.Checks["solana-subscription"].Error)
+	})
+}
+
+// ctxRecordingChecker records the context its Check is called with.
+type ctxRecordingChecker struct {
+	got chan context.Context
+}
+
+func (c ctxRecordingChecker) Name() string { return "ctx-recorder" }
+
+func (c ctxRecordingChecker) Check(ctx context.Context) health.CheckResult {
+	c.got <- ctx
+	return health.CheckResult{Status: health.StatusUp}
+}
+
+type requestCtxKey struct{}
+
+func TestNewHealthMux_Status_RunsChecksWithRequestContext(t *testing.T) {
+	// Checks must follow the request's lifetime (a client disconnect cancels
+	// them), not a server-wide context.
+	checker := ctxRecordingChecker{got: make(chan context.Context, 1)}
+	reqCtx := context.WithValue(context.Background(), requestCtxKey{}, "this-request")
+	req := httptest.NewRequest(http.MethodGet, "/health/status", nil).WithContext(reqCtx)
+	rec := httptest.NewRecorder()
+
+	newHealthMux(newHealthRegistry(checker), time.Second).ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	got := <-checker.got
+	assert.Equal(t, "this-request", got.Value(requestCtxKey{}))
+}
+
+// blockingChecker blocks until its context is done, like a hung DB ping
+// that still honours cancellation, then reports DOWN with the context error.
+type blockingChecker struct{}
+
+func (blockingChecker) Name() string { return "hung" }
+
+func (blockingChecker) Check(ctx context.Context) health.CheckResult {
+	<-ctx.Done()
+	return health.CheckResult{Status: health.StatusDown, Error: ctx.Err().Error()}
+}
+
+func TestNewHealthMux_Status_CheckTimeout(t *testing.T) {
+	t.Run("HungCheckIsCutOffAndReportedDown", func(t *testing.T) {
+		const checkTimeout = 50 * time.Millisecond
+		registry := newHealthRegistry(blockingChecker{}, stubChecker{name: "database", status: health.StatusUp})
+		rec := httptest.NewRecorder()
+
+		start := time.Now()
+		newHealthMux(registry, checkTimeout).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/status", nil))
+		elapsed := time.Since(start)
+
+		assert.GreaterOrEqual(t, elapsed, checkTimeout)
+		assert.Less(t, elapsed, 2*time.Second, "the response must not wait for the hung check")
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		res := decodeHealthResponse(t, rec)
+		assert.Equal(t, health.StatusDown, res.Status)
+		assert.Equal(t, context.DeadlineExceeded.Error(), res.Checks["hung"].Error)
+		assert.Equal(t, health.StatusUp, res.Checks["database"].Status)
+	})
+
+	t.Run("PositiveTimeoutSetsDeadline", func(t *testing.T) {
+		checker := ctxRecordingChecker{got: make(chan context.Context, 1)}
+		rec := httptest.NewRecorder()
+
+		newHealthMux(newHealthRegistry(checker), time.Minute).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/status", nil))
+
+		deadline, ok := (<-checker.got).Deadline()
+		require.True(t, ok)
+		assert.WithinDuration(t, time.Now().Add(time.Minute), deadline, 5*time.Second)
+	})
+
+	t.Run("ZeroTimeoutDisablesDeadline", func(t *testing.T) {
+		checker := ctxRecordingChecker{got: make(chan context.Context, 1)}
+		rec := httptest.NewRecorder()
+
+		newHealthMux(newHealthRegistry(checker), 0).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/status", nil))
+
+		_, ok := (<-checker.got).Deadline()
+		assert.False(t, ok)
+		assert.Equal(t, http.StatusOK, rec.Code)
+	})
+}
+
+func TestNewHealthMux_Routes(t *testing.T) {
+	t.Run("NonGETIsMethodNotAllowed", func(t *testing.T) {
+		for _, path := range []string{"/health/check", "/health/status"} {
+			rec := serveHealth(t, newHealthRegistry(), http.MethodPost, path)
+
+			assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, path)
+		}
+	})
+
+	t.Run("OldHealthPathIsNotFound", func(t *testing.T) {
+		// /health was split into /health/check and /health/status; anything
+		// still probing the old path must notice instead of silently passing.
+		rec := serveHealth(t, newHealthRegistry(), http.MethodGet, "/health")
+
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	})
 }

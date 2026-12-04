@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 func TestConnectionEndpoint_New(t *testing.T) {
@@ -22,6 +22,13 @@ func TestConnectionEndpoint_New(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, rawURL, endpoint.URL())
 		}
+	})
+
+	t.Run("KeepsQuery", func(t *testing.T) {
+		endpoint, err := NewConnectionEndpointFromURL("https://devnet.helius-rpc.com/?api-key=secret")
+		assert.NoError(t, err)
+		assert.Equal(t, "api-key=secret", endpoint.Query)
+		assert.Equal(t, "https://devnet.helius-rpc.com?api-key=secret", endpoint.URL())
 	})
 
 	t.Run("Empty", func(t *testing.T) {
@@ -49,4 +56,23 @@ func TestConnectionEndpoint_Scheme(t *testing.T) {
 	endpoint, err := NewConnectionEndpointFromURL("wss://api.mainnet-beta.solana.com")
 	assert.NoError(t, err)
 	assert.Equal(t, "wss", endpoint.Scheme())
+}
+
+func TestConnectionEndpoint_URLWithPath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rawURL   string
+		path     string
+		expected string
+	}{
+		"NoPathNoQuery":      {"http://localhost:8080", "/events", "http://localhost:8080/events"},
+		"EndpointPath":       {"https://example.com/api", "events", "https://example.com/api/events"},
+		"PathBeforeQuery":    {"https://example.com/api?token=secret", "/events", "https://example.com/api/events?token=secret"},
+		"EmptyPathKeepsBase": {"https://example.com/?token=secret", "", "https://example.com?token=secret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			endpoint, err := NewConnectionEndpointFromURL(tc.rawURL)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expected, endpoint.URLWithPath(tc.path))
+		})
+	}
 }

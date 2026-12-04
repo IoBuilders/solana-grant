@@ -3,10 +3,10 @@ package configurationmanager
 import (
 	"context"
 
-	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmapper"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmapper"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
 )
 
 type DefaultBroadcasterConfigurationConfigurationManager struct {

@@ -1,8 +1,8 @@
 package solana
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 )
 
 // StructParameterDefinition declares a named-field composite field, matching

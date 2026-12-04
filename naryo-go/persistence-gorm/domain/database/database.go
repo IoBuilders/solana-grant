@@ -3,7 +3,7 @@ package database
 import (
 	"time"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 type Database struct {

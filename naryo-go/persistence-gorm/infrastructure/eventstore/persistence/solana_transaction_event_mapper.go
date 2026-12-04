@@ -3,12 +3,12 @@ package eventstorepersistence
 import (
 	"slices"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func FromSolanaTransactionEventDomain(e event.SolanaTransactionEvent) (*SolanaTransactionEvent, error) {
-	instructions := make([]SolanaInstruction, 0, len(e.Instructions))
-	for index, instruction := range e.Instructions {
+	instructions := make([]SolanaInstruction, 0, len(e.Instructions()))
+	for _, instruction := range e.Instructions() {
 		accounts := make([]SolanaInstructionAccount, 0, len(instruction.Accounts))
 		for accountIndex, address := range instruction.Accounts {
 			accounts = append(accounts, SolanaInstructionAccount{
@@ -18,7 +18,7 @@ func FromSolanaTransactionEventDomain(e event.SolanaTransactionEvent) (*SolanaTr
 		}
 
 		instructions = append(instructions, SolanaInstruction{
-			Index:     index,
+			Index:     instruction.Index,
 			ProgramID: instruction.ProgramID,
 			Data:      instruction.Data,
 			Accounts:  accounts,
@@ -26,21 +26,21 @@ func FromSolanaTransactionEventDomain(e event.SolanaTransactionEvent) (*SolanaTr
 		})
 	}
 
-	accounts := make([]SolanaTransactionAccount, 0, len(e.Accounts))
-	for index, address := range e.Accounts {
+	accounts := make([]SolanaTransactionAccount, 0, len(e.Accounts()))
+	for index, address := range e.Accounts() {
 		accounts = append(accounts, SolanaTransactionAccount{Index: index, Address: address})
 	}
 
-	logs := make([]SolanaTransactionLog, 0, len(e.Logs))
-	for index, message := range e.Logs {
+	logs := make([]SolanaTransactionLog, 0, len(e.Logs()))
+	for index, message := range e.Logs() {
 		logs = append(logs, SolanaTransactionLog{Index: index, Message: message})
 	}
 
 	return &SolanaTransactionEvent{
 		TransactionID: e.Id(),
 		NodeID:        e.NodeID(),
-		Err:           e.Err,
-		Slot:          e.Slot,
+		Err:           e.Err(),
+		Slot:          e.Slot(),
 		Instructions:  instructions,
 		Accounts:      accounts,
 		Logs:          logs,
@@ -73,6 +73,7 @@ func ToTransactionEventDomain(m SolanaTransactionEvent) (event.TransactionEvent,
 			Data:      instruction.Data,
 			Accounts:  instructionAccounts,
 			Inner:     instruction.Inner,
+			Index:     instruction.Index,
 		})
 	}
 

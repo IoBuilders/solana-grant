@@ -2,50 +2,95 @@ package persistencegormsetup
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"ariga.io/atlas/atlasexec"
-
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	coreconfig "gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/config"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/sourceprovider"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/domain/database"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/infrastructure/config"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/infrastructure/eventstore"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/resources/migrations"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/observability/metrics"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	domainfilter "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
+	coreconfig "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/config"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/domain/database"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/config"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/db"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/eventstore"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/infrastructure/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/resources/migrations"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
 type PersistenceGormModule struct {
-	EventStores       map[reflect.Type]any
-	LatestBlockStores map[reflect.Type]any
+	EventStores              map[reflect.Type]any
+	LatestBlockStore         store.LatestBlockStore
+	EventStoreStore          store.EventStoreStore
+	GormFilterSourceProvider *filter.GormFilterSourceProvider
+	FilterStores             map[reflect.Type]any
+	TransactionManager       *db.GormTransactionManager
+	SqlDB                    *sql.DB
+
+	closeOnce sync.Once
 }
 
-func Setup(ctx context.Context, applicationYml string, rootProperty string) (*PersistenceGormModule, error) {
-	db, err := loadDatabaseConfig(ctx, applicationYml, rootProperty)
+// Close releases the module's database connection pool. Every store, the transaction manager and
+// the filter source provider share that pool, so none of them can be used afterwards.
+//
+// Call it only after Naryo has stopped processing (every node runner has returned): closing the
+// pool earlier makes in-flight block, transaction and event writes fail. This ordering is the
+// caller's responsibility and is not enforced here.
+//
+// Close is safe to call more than once (later calls are no-ops returning nil) and on a nil module,
+// so it can be registered as a shutdown hook even when Setup failed. ctx is accepted so the method
+// value fits a func(context.Context) error shutdown hook; closing the pool does not observe it.
+func (m *PersistenceGormModule) Close(_ context.Context) error {
+	if m == nil {
+		return nil
+	}
+	var err error
+	m.closeOnce.Do(func() {
+		if m.SqlDB == nil {
+			return
+		}
+		if cerr := m.SqlDB.Close(); cerr != nil {
+			err = fmt.Errorf("closing database connection pool: %w", cerr)
+		}
+	})
+	return err
+}
+
+func Setup(ctx context.Context, applicationYml string, rootProperty string, metricsRegistry *metrics.Registry) (*PersistenceGormModule, error) {
+	database, err := loadDatabaseConfig(ctx, applicationYml, rootProperty)
 	if err != nil {
 		return nil, err
 	}
-	gormDb, err := newPostgresDB(db)
+	gormDb, sqlDB, err := newPostgresDB(database)
 	if err != nil {
 		return nil, err
 	}
 
+	tm := db.NewGormTransactionManager(gormDb)
 	eventStores := make(map[reflect.Type]any)
-	eventStores[reflect.TypeFor[event.SolanaBlockEvent]()] = eventstore.NewSolanaBlockEventStore(gormDb)
-	eventStores[reflect.TypeFor[event.SolanaTransactionEvent]()] = eventstore.NewSolanaTransactionEventStore(gormDb)
-	eventStores[reflect.TypeFor[event.SolanaContractEvent]()] = eventstore.NewSolanaContractEventStore(gormDb)
+	eventStores[reflect.TypeFor[event.SolanaBlockEvent]()] = eventstore.NewSolanaBlockEventStore(gormDb, tm)
+	eventStores[reflect.TypeFor[event.SolanaTransactionEvent]()] = eventstore.NewSolanaTransactionEventStore(gormDb, tm)
+	eventStores[reflect.TypeFor[event.SolanaContractEvent]()] = eventstore.NewSolanaContractEventStore(gormDb, tm)
 
-	latestBlockStores := make(map[reflect.Type]any)
-	latestBlockStores[reflect.TypeFor[event.SolanaBlockEvent]()] = eventstore.NewSolanaLatestBlockStore(gormDb)
+	filterStores := make(map[reflect.Type]any)
+	filterStores[reflect.TypeFor[domainfilter.Filter]()] = filter.NewGormFilterStore(gormDb, tm)
 
 	return &PersistenceGormModule{
-		EventStores:       eventStores,
-		LatestBlockStores: latestBlockStores,
+		EventStores:              eventStores,
+		LatestBlockStore:         eventstore.NewSolanaLatestBlockStore(gormDb, tm, metricsRegistry),
+		EventStoreStore:          eventstore.NewEventStoreStore(gormDb, tm),
+		GormFilterSourceProvider: filter.NewGormFilterSourceProvider(gormDb),
+		FilterStores:             filterStores,
+		TransactionManager:       tm,
+		SqlDB:                    sqlDB,
 	}, nil
 }
 
@@ -88,7 +133,7 @@ func loadDatabaseConfig(ctx context.Context, applicationYml string, rootProperty
 	return dbConfigManager.Load(ctx)
 }
 
-func newPostgresDB(db *database.Database) (*gorm.DB, error) {
+func newPostgresDB(db *database.Database) (*gorm.DB, *sql.DB, error) {
 	// Add timeouts to DSN if they are not already present
 	var params []string
 	if !strings.Contains(db.Url, "connect_timeout=") && db.ConnectTimeout > 0 {
@@ -129,12 +174,12 @@ func newPostgresDB(db *database.Database) (*gorm.DB, error) {
 		CreateBatchSize: 1000,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to open database connection: %w", err)
+		return nil, nil, fmt.Errorf("failed to open database connection: %w", err)
 	}
 
 	sqlDB, err := gormDb.DB()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
+		return nil, nil, fmt.Errorf("failed to get sql.DB: %w", err)
 	}
 
 	// Set connection pool settings
@@ -151,5 +196,5 @@ func newPostgresDB(db *database.Database) (*gorm.DB, error) {
 		sqlDB.SetConnMaxIdleTime(db.ConnMaxIdleTime)
 	}
 
-	return gormDb, nil
+	return gormDb, sqlDB, nil
 }

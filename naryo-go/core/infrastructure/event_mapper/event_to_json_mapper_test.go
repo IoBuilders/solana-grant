@@ -9,9 +9,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func newTestBroadcaster(t *testing.T, trg target.Target) broadcaster.Broadcaster {
@@ -34,7 +35,7 @@ func TestBlockchainEventSourceToJsonMapper_Map_ContractEvent(t *testing.T) {
 	require.NoError(t, err)
 	b := newTestBroadcaster(t, filterTarget)
 
-	e, err := event.NewSolanaContractEvent(uuid.New(), "Program1", "Sig1", 1, nil, "Transfer", event.ContractEventStatusConfirmed)
+	e, err := event.NewSolanaContractEvent(uuid.New(), uuid.New(), "Program1", "Sig1", 1, 0, nil, "Transfer", common.CommitmentConfirmed)
 	require.NoError(t, err)
 
 	m := NewEventToJsonMapper()
@@ -49,7 +50,7 @@ func TestBlockchainEventSourceToJsonMapper_Map_ContractEvent(t *testing.T) {
 
 func TestBlockchainEventSourceToJsonMapper_Map_ContractEvent_NoFilterTarget(t *testing.T) {
 	b := newTestBroadcaster(t, newBlockTarget(t))
-	e, err := event.NewSolanaContractEvent(uuid.New(), "Program1", "Sig1", 1, nil, "Transfer", event.ContractEventStatusConfirmed)
+	e, err := event.NewSolanaContractEvent(uuid.New(), uuid.New(), "Program1", "Sig1", 1, 0, nil, "Transfer", common.CommitmentConfirmed)
 	require.NoError(t, err)
 
 	m := NewEventToJsonMapper()
@@ -91,8 +92,39 @@ func TestBlockchainEventSourceToJsonMapper_Map_TransactionEvent(t *testing.T) {
 	assert.Equal(t, uint64(1), payload.Slot)
 }
 
+func TestBlockchainEventSourceToJsonMapper_Map_IncludesEventID(t *testing.T) {
+	block, err := event.NewSolanaBlockEvent(uuid.New(), 1, "Blockhash1", nil, nil)
+	require.NoError(t, err)
+	tx, err := event.NewSolanaTransactionEvent(uuid.New(), "TxSig1", 1, nil, nil, nil, nil)
+	require.NoError(t, err)
+	contract, err := event.NewSolanaContractEvent(uuid.New(), uuid.New(), "Program1", "Sig1", 1, 0, nil, "Transfer", common.CommitmentConfirmed)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name  string
+		event event.Event
+	}{
+		{name: "block", event: block},
+		{name: "transaction", event: tx},
+		{name: "contract", event: contract},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewEventToJsonMapper()
+			result, err := m.Map(BlockchainEventSource{Event: tt.event, Broadcaster: newTestBroadcaster(t, newBlockTarget(t))})
+
+			require.NoError(t, err)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(result, &raw))
+			assert.Equal(t, tt.event.EventID().String(), raw["id"])
+		})
+	}
+}
+
 type unsupportedEvent struct{}
 
+func (unsupportedEvent) EventID() uuid.UUID    { return uuid.New() }
 func (unsupportedEvent) EventType() event.Type { return event.TypeBlock }
 func (unsupportedEvent) NodeID() uuid.UUID     { return uuid.New() }
 
@@ -103,4 +135,39 @@ func TestBlockchainEventSourceToJsonMapper_Map_UnsupportedEventType(t *testing.T
 	_, err := m.Map(BlockchainEventSource{Event: unsupportedEvent{}, Broadcaster: b})
 
 	assert.ErrorContains(t, err, "unsupported event type")
+}
+
+func TestBlockchainEventSourceToJsonMapper_Map_NumbersAsStrings(t *testing.T) {
+	const maxSlot = uint64(18446744073709551615)
+	blockTime := int64(1737400000)
+	block, err := event.NewSolanaBlockEvent(uuid.New(), maxSlot, "Blockhash1", &blockTime, nil)
+	require.NoError(t, err)
+	tx, err := event.NewSolanaTransactionEvent(uuid.New(), "TxSig1", maxSlot, nil, nil, nil, nil)
+	require.NoError(t, err)
+	contract, err := event.NewSolanaContractEvent(uuid.New(), uuid.New(), "Program1", "Sig1", maxSlot, 0, nil, "Transfer", common.CommitmentConfirmed)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		event    event.Event
+		expected map[string]any
+	}{
+		{name: "block", event: block, expected: map[string]any{"slot": "18446744073709551615", "blockTime": "1737400000"}},
+		{name: "transaction", event: tx, expected: map[string]any{"slot": "18446744073709551615"}},
+		{name: "contract", event: contract, expected: map[string]any{"slot": "18446744073709551615"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := NewEventToJsonMapper()
+			result, err := m.Map(BlockchainEventSource{Event: tt.event, Broadcaster: newTestBroadcaster(t, newBlockTarget(t))})
+
+			require.NoError(t, err)
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(result, &raw))
+			for key, want := range tt.expected {
+				assert.Equal(t, want, raw[key], key)
+			}
+		})
+	}
 }

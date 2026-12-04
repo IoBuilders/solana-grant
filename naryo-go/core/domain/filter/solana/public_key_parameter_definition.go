@@ -1,6 +1,6 @@
 package solana
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 
 // PublicKeyParameterDefinition declares an account-address-typed field
 // (Anchor's pubkey/publicKey IDL type) — a fixed 32-byte value, base58

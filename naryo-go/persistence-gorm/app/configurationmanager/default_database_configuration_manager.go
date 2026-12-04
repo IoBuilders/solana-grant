@@ -1,10 +1,10 @@
 package configurationmanager
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmanager"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/sourceprovider"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/domain/database"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/domain/database"
 )
 
 type DefaultDatabaseConfigurationManager struct {

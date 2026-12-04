@@ -1,4 +1,4 @@
-module gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq
+module gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq
 
 go 1.26.1
 
@@ -7,7 +7,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/rabbitmq/amqp091-go v1.15.0
 	github.com/stretchr/testify v1.11.1
-	gitlab.com/iobuilders/projects/eng/naryo-go/core v0.0.0
+	gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core v0.0.0
 )
 
 require (
@@ -30,4 +30,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace gitlab.com/iobuilders/projects/eng/naryo-go/core => ../core
+replace gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core => ../core

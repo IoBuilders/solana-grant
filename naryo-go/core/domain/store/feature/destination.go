@@ -3,7 +3,7 @@ package feature
 import (
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // Destination is the logical place a store writes to, and it is optional

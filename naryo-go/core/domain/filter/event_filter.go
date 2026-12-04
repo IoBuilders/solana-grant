@@ -1,26 +1,28 @@
 package filter
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
-
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // EventFilter matches a Node's ingested events: its identity and name, the
 // scope and contract it targets, the chain-specific Specification used to
-// match, the ContractEventStatus values it accepts, and its synchronization
-// progress. ContractAddress is nil for GLOBAL scope, where no single
-// contract is targeted.
+// match, and its synchronization progress. It does not constrain the
+// commitment level: that is configured once on the Node. ContractAddress is nil for GLOBAL scope, where no single
+// contract is targeted. DynamicFilters are the templates that build new
+// filters out of the contract events this filter matches.
 type EventFilter struct {
 	filter
 	Scope           Scope
 	ContractAddress *string
 	Specification   Specification
-	Statuses        []event.ContractEventStatus
 	SyncState       *SyncState
+
+	dynamicFilters []DynamicFilter
 }
 
 func NewEventFilter(
@@ -30,22 +32,19 @@ func NewEventFilter(
 	scope Scope,
 	contractAddress *string,
 	specification Specification,
-	statuses []event.ContractEventStatus,
 	syncState *SyncState,
+	dynamicFilters []DynamicFilter,
 ) (*EventFilter, error) {
-	if len(statuses) == 0 {
-		statuses = event.AllContractEventStatuses()
-	}
-	normalized := make([]event.ContractEventStatus, len(statuses))
-	copy(normalized, statuses)
+	normalizedDynamicFilters := make([]DynamicFilter, len(dynamicFilters))
+	copy(normalizedDynamicFilters, dynamicFilters)
 
 	f := &EventFilter{
 		filter:          filter{id: id, name: name, nodeID: nodeID, filterType: FilterTypeEvent},
 		Scope:           scope,
 		ContractAddress: contractAddress,
 		Specification:   specification,
-		Statuses:        normalized,
 		SyncState:       syncState,
+		dynamicFilters:  normalizedDynamicFilters,
 	}
 	if err := f.Validate(); err != nil {
 		return nil, err
@@ -66,12 +65,9 @@ func (f *EventFilter) Validate() error {
 	if err := f.validateScope(); err != nil {
 		return err
 	}
-	if len(f.Statuses) == 0 {
-		return domainerrors.NewEmptyFieldError("Statuses", "EventFilter")
-	}
-	for _, status := range f.Statuses {
-		if !status.IsValid() {
-			return domainerrors.NewInvalidFieldError("Statuses", "EventFilter", "unsupported status "+status.String())
+	for _, dynamicFilter := range f.dynamicFilters {
+		if dynamicFilter == nil {
+			return domainerrors.NewInvalidFieldError("DynamicFilters", "EventFilter", "nil entry")
 		}
 	}
 	if f.SyncState != nil {
@@ -80,22 +76,28 @@ func (f *EventFilter) Validate() error {
 	return nil
 }
 
-// Matches reports whether e satisfies this filter: its Status is one of
-// Statuses, and its Specification matches e.
-func (f *EventFilter) Matches(e event.ContractEvent) bool {
-	if !containsStatus(f.Statuses, e.Status()) {
-		return false
-	}
-	return f.Specification.Matches(e)
+// DynamicFilters returns the templates that build new filters out of the
+// contract events this filter matches. It returns a copy, so callers can't
+// bypass the constructor's validation by mutating the slice.
+func (f *EventFilter) DynamicFilters() []DynamicFilter {
+	dynamicFilters := make([]DynamicFilter, len(f.dynamicFilters))
+	copy(dynamicFilters, f.dynamicFilters)
+	return dynamicFilters
 }
 
-func containsStatus(statuses []event.ContractEventStatus, s event.ContractEventStatus) bool {
-	for _, status := range statuses {
-		if status == s {
-			return true
-		}
+func (f *EventFilter) Addresses() []string {
+	var addresses []string
+	if f.ContractAddress != nil {
+		addresses = append(addresses, *f.ContractAddress)
 	}
-	return false
+	addresses = slices.Concat(addresses, f.Specification.Addresses())
+
+	return addresses
+}
+
+// Matches reports whether e satisfies this filter's Specification.
+func (f *EventFilter) Matches(e event.ContractEvent) bool {
+	return f.Specification.Matches(e)
 }
 
 func (f *EventFilter) validateScope() error {

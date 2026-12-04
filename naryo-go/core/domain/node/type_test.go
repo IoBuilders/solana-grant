@@ -3,7 +3,7 @@
 package node
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,7 +22,7 @@ func TestConnectionType_IsValid(t *testing.T) {
 }
 
 func TestBlockSubscriptionMethod_IsValid(t *testing.T) {
-	assert.True(t, BlockSubscriptionMethodPubSub.IsValid())
-	assert.True(t, BlockSubscriptionMethodPoll.IsValid())
-	assert.False(t, BlockSubscriptionMethod("WEBHOOK").IsValid())
+	assert.True(t, SubscriptionMethodPubSub.IsValid())
+	assert.True(t, SubscriptionMethodPoll.IsValid())
+	assert.False(t, SubscriptionMethod("WEBHOOK").IsValid())
 }

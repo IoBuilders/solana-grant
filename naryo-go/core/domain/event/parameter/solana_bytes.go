@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // SolanaBytesParameter is the Solana implementation of a dynamically-sized
 // byte array argument (Anchor's bytes IDL type).

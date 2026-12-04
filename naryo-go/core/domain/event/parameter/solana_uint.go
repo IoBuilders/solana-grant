@@ -3,7 +3,7 @@ package parameter
 import (
 	"math/big"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // SolanaUintParameter is the Solana implementation of an unsigned integer

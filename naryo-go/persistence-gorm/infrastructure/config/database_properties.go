@@ -3,8 +3,8 @@ package config
 import (
 	"time"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/persistence-gorm/domain/database"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/persistence-gorm/domain/database"
 )
 
 type DatabaseProperties struct {

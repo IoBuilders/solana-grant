@@ -1,7 +1,7 @@
 package feature
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // TargetType is the kind of event an EventTarget routes.

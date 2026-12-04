@@ -80,18 +80,18 @@ func anchorErrorFromLogs(logs []string, code uint32) (name, message string, foun
 // registry still decodes everything the log line and the RPC's own error
 // variants cover, just with a plainer result for the rest.
 func (t SolanaTransactionEvent) DecodedError(registry ProgramErrorRegistry) (reason string, ok bool) {
-	if t.Err == nil {
+	if t.err == nil {
 		return "", false
 	}
-	parsed, err := parseTransactionError(*t.Err)
+	parsed, err := parseTransactionError(*t.err)
 	if err != nil {
-		return *t.Err, true // unrecognized shape -- surface the raw value rather than nothing
+		return *t.err, true // unrecognized shape -- surface the raw value rather than nothing
 	}
 	if parsed.VariantName != "" {
 		return parsed.VariantName, true // already human-readable, straight from the RPC
 	}
 
-	if name, message, found := anchorErrorFromLogs(t.Logs, *parsed.CustomCode); found {
+	if name, message, found := anchorErrorFromLogs(t.logs, *parsed.CustomCode); found {
 		if message == "" {
 			return name, true
 		}
@@ -107,8 +107,8 @@ func (t SolanaTransactionEvent) DecodedError(registry ProgramErrorRegistry) (rea
 }
 
 func (t SolanaTransactionEvent) instructionProgramID(index *int) string {
-	if index == nil || *index < 0 || *index >= len(t.Instructions) {
+	if index == nil || *index < 0 || *index >= len(t.instructions) {
 		return ""
 	}
-	return t.Instructions[*index].ProgramID
+	return t.instructions[*index].ProgramID
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"reflect"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
 )
 
 // Store persists values of type D.

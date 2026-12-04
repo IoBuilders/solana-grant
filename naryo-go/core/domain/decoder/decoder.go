@@ -1,15 +1,13 @@
 package decoder
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // RawPayload is the source-agnostic input to a Decoder. The ingestion
 // adapter locates the bytes for a Specification's AnchorSource (or SPL
 // instruction data) and fills this in:
-//   - EMIT_LOG:    Data is the base64-decoded bytes of the "Program data:"
-//     log line.
 //   - EMIT_CPI:    Data is the inner-instruction data (self-CPI sentinel +
 //     discriminator + Borsh fields).
 //   - INSTRUCTION: Data is the instruction data (discriminator + Borsh
@@ -20,6 +18,7 @@ type RawPayload struct {
 	ProgramID string
 	Data      []byte
 	Accounts  []string
+	Inner     bool
 }
 
 // Decoder decodes a RawPayload against a filter Specification. Concrete

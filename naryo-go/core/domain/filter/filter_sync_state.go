@@ -3,7 +3,7 @@ package filter
 import (
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // SyncState is the synchronization progress of a single Filter: the last slot

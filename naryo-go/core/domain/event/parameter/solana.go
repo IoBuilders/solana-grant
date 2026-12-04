@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // solanaParameterBase holds the fields and validation common to every
 // Solana ContractEventParameter implementation.

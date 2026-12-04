@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/dispatch"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/subscription"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/node"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/dispatch"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/subscription"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/node"
 )
 
 // --- stubs ---

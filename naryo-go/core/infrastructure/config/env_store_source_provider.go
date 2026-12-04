@@ -3,8 +3,8 @@ package config
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
 )
 
 type EnvStoreSourceProvider struct {

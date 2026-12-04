@@ -3,7 +3,7 @@ package target
 import (
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // FilterTarget forwards the contract events matched by one Filter.

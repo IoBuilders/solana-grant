@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
 )
 
 // NoopEventStore satisfies Store[D] by persisting nothing. It backs a Node

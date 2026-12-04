@@ -6,12 +6,13 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
 )
 
 // These contracts have no behaviour of their own, so what is worth pinning down
@@ -32,12 +33,14 @@ func (stubBlockStore) GetLatest(context.Context, uuid.UUID) (uint64, error) {
 }
 
 type stubLatestBlockStore struct {
-	stubStore[event.BlockEvent]
+	stubStore[event.Event]
 }
 
-func (stubLatestBlockStore) Get(context.Context, uuid.UUID) (uint64, error) {
-	return 0, nil
+func (stubLatestBlockStore) Get(context.Context, uuid.UUID) (uint64, time.Time, error) {
+	return 0, time.Time{}, nil
 }
+
+func (stubLatestBlockStore) Advance(context.Context, uuid.UUID, uint64) error { return nil }
 
 var (
 	_ Store[event.TransactionEvent]                 = stubStore[event.TransactionEvent]{}
@@ -45,7 +48,7 @@ var (
 	_ TransactionEventStore[event.TransactionEvent] = stubStore[event.TransactionEvent]{}
 	_ ContractEventStore[event.ContractEvent]       = stubStore[event.ContractEvent]{}
 	_ BlockEventStore[event.BlockEvent]             = stubBlockStore{}
-	_ LatestBlockStore[event.BlockEvent]            = stubLatestBlockStore{}
+	_ LatestBlockStore                              = stubLatestBlockStore{}
 )
 
 // Distinct event kinds must not satisfy each other's interface, which is what
@@ -62,7 +65,7 @@ func TestEventKindInterfacesAreDistinct(t *testing.T) {
 	_, isBlockStore := transactionStore.(BlockEventStore[event.SolanaBlockEvent])
 	assert.False(t, isBlockStore, "a transaction store must not pass as a block store")
 
-	_, isLatestBlockStore := transactionStore.(LatestBlockStore[event.SolanaBlockEvent])
+	_, isLatestBlockStore := transactionStore.(LatestBlockStore)
 	assert.False(t, isLatestBlockStore, "a transaction store must not pass as a latest block store")
 }
 
@@ -82,12 +85,13 @@ func TestBlockEventStoreAddsGetLatest(t *testing.T) {
 }
 
 func TestLatestBlockStoreAddsGet(t *testing.T) {
-	var latestBlockStore LatestBlockStore[event.BlockEvent] = stubLatestBlockStore{}
+	var latestBlockStore LatestBlockStore = stubLatestBlockStore{}
 
-	latest, err := latestBlockStore.Get(context.Background(), uuid.New())
+	latest, updatedAt, err := latestBlockStore.Get(context.Background(), uuid.New())
 	assert.NoError(t, err)
 	assert.Zero(t, latest)
+	assert.Zero(t, updatedAt)
 
-	_, isPlainEventStore := any(latestBlockStore).(EventStore[event.BlockEvent])
-	assert.True(t, isPlainEventStore, "a LatestBlockStore is still an EventStore")
+	_, isPlainEventStore := any(latestBlockStore).(Store[event.Event])
+	assert.True(t, isPlainEventStore, "a LatestBlockStore is still a Store")
 }

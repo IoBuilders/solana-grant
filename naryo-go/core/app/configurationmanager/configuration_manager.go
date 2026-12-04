@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
 )
 
 // ConfigurationManager is a port defined by the application layer.

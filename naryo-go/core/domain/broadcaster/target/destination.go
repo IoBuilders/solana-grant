@@ -3,7 +3,7 @@ package target
 import (
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // Destination is where a Target delivers matched events, e.g. a path

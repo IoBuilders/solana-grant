@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka/domain/broadcaster"
-	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmapper"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka/domain/broadcaster"
+	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmapper"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
 )
 
 const rootProperty = "naryo"
@@ -107,4 +107,14 @@ naryo:
 
 	require.NoError(t, err)
 	assert.Same(t, source, mapped)
+}
+
+func TestBroadcasterKafkaModule_Close_NilModule(t *testing.T) {
+	var module *BroadcasterKafkaModule
+
+	assert.NoError(t, module.Close(context.Background()))
+}
+
+func TestBroadcasterKafkaModule_Close_WithoutProducer(t *testing.T) {
+	assert.NoError(t, (&BroadcasterKafkaModule{}).Close(context.Background()))
 }

@@ -3,7 +3,7 @@ package solanadecoder
 import (
 	"github.com/mr-tron/base58"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 )
 
 // decodeInitializeAccount decodes InitializeAccount: accounts = [Account,

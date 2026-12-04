@@ -12,6 +12,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/retry"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 )
 
 //go:embed testdata/base_config.yml
@@ -135,14 +138,28 @@ func TestLoadConfig_AllProperties_ParsedCorrectly(t *testing.T) {
 	assert.True(t, cfg.HttpClient.RetryOnConnectionFailure)
 
 	// nodes
-	require.Len(t, cfg.Nodes, 1)
+	require.Len(t, cfg.Nodes, 2)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", cfg.Nodes[0].ID)
 	assert.Equal(t, "solana-node", cfg.Nodes[0].Name)
 	assert.Equal(t, "SOLANA", cfg.Nodes[0].Type)
+	assert.Equal(t, "FINALIZED", cfg.Nodes[0].Commitment)
 	assert.Equal(t, "WS", cfg.Nodes[0].Connection.Type)
 	assert.Equal(t, "ws://localhost:8900", cfg.Nodes[0].Connection.Endpoint.URL)
 	assert.Equal(t, "PUBSUB", cfg.Nodes[0].Subscription.Method)
 	assert.Equal(t, uint64(100), cfg.Nodes[0].Subscription.InitialSlot)
+	assert.Nil(t, cfg.Nodes[0].BackfillRpc)
+
+	// nodes[1].backfillRpc
+	assert.Equal(t, "GRPC", cfg.Nodes[1].Subscription.Method)
+	backfillRpc := cfg.Nodes[1].BackfillRpc
+	require.NotNil(t, backfillRpc)
+	assert.Equal(t, "HTTP", backfillRpc.Connection.Type)
+	assert.Equal(t, "http://localhost:8899", backfillRpc.Connection.Endpoint.URL)
+	assert.Equal(t, 2*time.Second, backfillRpc.Connection.Retry.InitialDelay)
+	assert.Equal(t, 20*time.Second, backfillRpc.Connection.Retry.MaxDelay)
+	assert.Equal(t, 1.5, backfillRpc.Connection.Retry.Multiplier)
+	assert.Equal(t, "POLL", backfillRpc.Subscription.Method)
+	assert.Equal(t, time.Second, backfillRpc.Subscription.Interval)
 
 	// broadcasting.configuration
 	require.NotNil(t, cfg.Broadcasting)
@@ -161,24 +178,70 @@ func TestLoadConfig_AllProperties_ParsedCorrectly(t *testing.T) {
 	assert.Equal(t, []string{"/events"}, cfg.Broadcasting.Broadcasters[0].Target.Destinations)
 
 	// filters
-	require.Len(t, cfg.Filters, 1)
+	require.Len(t, cfg.Filters, 2)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000004", cfg.Filters[0].ID)
 	assert.Equal(t, "tx-filter", cfg.Filters[0].Name)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", cfg.Filters[0].NodeID)
 	assert.Equal(t, "TRANSACTION", cfg.Filters[0].Type)
 	assert.Equal(t, "HASH", cfg.Filters[0].IdentifierType)
 	assert.Equal(t, []string{"0xabc123"}, cfg.Filters[0].Value)
+	assert.Empty(t, cfg.Filters[0].DynamicFilters)
+
+	// dynamic filters
+	dynamicFilters := cfg.Filters[1].DynamicFilters
+	require.Len(t, dynamicFilters, 4)
+	assert.Equal(t, "mint-filter", dynamicFilters[0].Name)
+	assert.Equal(t, "EVENT", dynamicFilters[0].Type)
+	assert.Equal(t, "CONTRACT", dynamicFilters[0].Scope)
+	require.NotNil(t, dynamicFilters[0].ContractAddress)
+	assert.Equal(t, "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ", *dynamicFilters[0].ContractAddress)
+	assert.Equal(t, "ANCHOR", dynamicFilters[0].Specification.Strategy)
+	assert.Equal(t, "INSTRUCTION", dynamicFilters[0].Specification.Source)
+	assert.Equal(t, "deactivate()", dynamicFilters[0].Specification.Signature)
+	require.NotNil(t, dynamicFilters[0].Specification.AccountAddressPosition)
+	assert.Equal(t, 0, *dynamicFilters[0].Specification.AccountAddressPosition)
+	assert.Equal(t, "SPL_NATIVE", dynamicFilters[1].Specification.Strategy)
+	assert.Equal(t, "mintTo", dynamicFilters[1].Specification.Instruction)
+	require.NotNil(t, dynamicFilters[1].Specification.MintAddressPosition)
+	assert.Equal(t, 1, *dynamicFilters[1].Specification.MintAddressPosition)
+	assert.Nil(t, dynamicFilters[1].ContractAddress)
+	assert.Equal(t, "TRANSACTION", dynamicFilters[2].Type)
+	assert.Equal(t, "ADDRESSES", dynamicFilters[2].IdentifierType)
+	assert.Equal(t, []int{1}, dynamicFilters[2].ValuePositions)
+	assert.Equal(t, []string{"FAILED"}, dynamicFilters[2].Statuses)
+	assert.Equal(t, "issued-filter", dynamicFilters[3].Name)
+	assert.Equal(t, "CONTRACT", dynamicFilters[3].Scope)
+	require.NotNil(t, dynamicFilters[3].ContractAddress)
+	assert.Equal(t, "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ", *dynamicFilters[3].ContractAddress)
+	assert.Equal(t, "Issued(address,address,address,uint64)", dynamicFilters[3].Specification.Signature)
+	require.NotNil(t, dynamicFilters[3].Specification.AddressParameterPosition)
+	assert.Equal(t, 0, *dynamicFilters[3].Specification.AddressParameterPosition)
+	assert.Nil(t, dynamicFilters[0].Specification.AddressParameterPosition)
+
+	_, err = cfg.Filters[1].Map()
+	require.NoError(t, err)
 
 	// stores
 	require.Len(t, cfg.Stores, 1)
 	assert.Equal(t, "00000000-0000-0000-0000-000000000001", cfg.Stores[0].NodeID)
 	assert.Equal(t, "GORM", cfg.Stores[0].Type)
-	require.Len(t, cfg.Stores[0].Features, 2)
+	require.Len(t, cfg.Stores[0].Features, 1)
 	assert.Equal(t, "EVENT", cfg.Stores[0].Features[0].Type)
 	assert.Equal(t, "BLOCK_BASED", cfg.Stores[0].Features[0].Strategy)
 	require.Len(t, cfg.Stores[0].Features[0].Targets, 1)
 	assert.Equal(t, "TRANSACTION", cfg.Stores[0].Features[0].Targets[0].Type)
 	assert.Equal(t, "transactions", cfg.Stores[0].Features[0].Targets[0].Destination)
-	assert.Equal(t, "FILTER_SYNC", cfg.Stores[0].Features[1].Type)
-	assert.Equal(t, "filters", cfg.Stores[0].Features[1].Destination)
+
+	// retry.triggers
+	require.NotNil(t, cfg.Retry)
+	require.NotNil(t, cfg.Retry.Triggers)
+	triggerRetry, err := cfg.Retry.Triggers.Map()
+	require.NoError(t, err)
+	def := triggerRetry.For(retry.TriggerNameEventStore)
+	assert.Equal(t, common.DefaultMaxRetries, def.MaxRetries)
+	assert.Equal(t, 2*time.Second, def.InitialDelay)
+	assert.Equal(t, time.Minute, def.MaxDelay)
+	assert.Equal(t, 2.0, def.Multiplier)
+	assert.Equal(t, 10, triggerRetry.For(retry.TriggerNameSlotProcessor).MaxRetries)
+	assert.Equal(t, 1.5, triggerRetry.For(retry.TriggerNameEventBroadcaster).Multiplier)
 }

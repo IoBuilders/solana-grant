@@ -1,7 +1,7 @@
 package store
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // EventStore persists a domain Event.

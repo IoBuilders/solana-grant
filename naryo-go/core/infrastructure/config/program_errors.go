@@ -1,8 +1,8 @@
 package config
 
 import (
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // ProgramErrorCodeProperties is a single Anchor Custom(u32) code -> name

@@ -4,14 +4,17 @@ package coresetup
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/observability/metrics"
+	"go.opentelemetry.io/otel/metric/noop"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
 )
 
 const rootProperty = "naryo"
@@ -88,13 +91,41 @@ func resetFlags(t *testing.T) {
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
 }
 
+// --- stubs ---
+
+type stubCache struct {
+	elements map[string]any
+}
+
+func newStubCache() *stubCache {
+	return &stubCache{elements: make(map[string]any)}
+}
+
+func (c *stubCache) Get(_ context.Context, key string) (any, error) {
+	value, ok := c.elements[key]
+	if !ok {
+		return nil, errors.New("key not found")
+	}
+	return value, nil
+}
+
+func (c *stubCache) Set(_ context.Context, key string, value any) error {
+	c.elements[key] = value
+	return nil
+}
+
+func (c *stubCache) Delete(_ context.Context, key string) error {
+	delete(c.elements, key)
+	return nil
+}
+
 // --- SetupConfigManagers ---
 
 func TestSetupConfigManagers_AllProperties_WiresManagersThatLoadCorrectly(t *testing.T) {
 	resetFlags(t)
 	t.Setenv("CONFIG_PATH", "")
 
-	managers, err := SetupConfigManagers(context.Background(), allPropertiesYaml, rootProperty)
+	managers, err := SetupConfigManagers(context.Background(), allPropertiesYaml, rootProperty, nil, newStubCache())
 
 	require.NoError(t, err)
 	require.NotNil(t, managers)
@@ -140,7 +171,7 @@ func TestSetupConfigManagers_LoadConfigError_Propagates(t *testing.T) {
 	resetFlags(t)
 	t.Setenv("CONFIG_PATH", "")
 
-	managers, err := SetupConfigManagers(context.Background(), allPropertiesYaml, "nonexistent")
+	managers, err := SetupConfigManagers(context.Background(), allPropertiesYaml, "nonexistent", nil, newStubCache())
 
 	assert.ErrorContains(t, err, "root property")
 	assert.Nil(t, managers)
@@ -151,11 +182,46 @@ func TestSetupConfigManagers_LoadConfigError_Propagates(t *testing.T) {
 func TestSetup_WiresBootstrapperAroundConfigManagers(t *testing.T) {
 	configManagers := &ConfigManagers{}
 
-	module, err := Setup(configManagers, nil, nil, nil)
+	module, err := Setup(configManagers, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	require.NoError(t, err)
 	require.NotNil(t, module)
 	assert.Same(t, configManagers, module.ConfigManagers)
 	require.NotNil(t, module.Bootstrapper)
 	assert.False(t, module.Bootstrapper.IsStarted(context.Background()))
+	require.NotNil(t, module.HealthRegistry)
+}
+
+func TestSetup_WiresBootstrapperAroundConfigManagersWithMeter(t *testing.T) {
+	configManagers := &ConfigManagers{}
+	metrics.SetDefaultMeter(noop.Meter{})
+
+	module, err := Setup(configManagers, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	require.NoError(t, err)
+	require.NotNil(t, module)
+	assert.Same(t, configManagers, module.ConfigManagers)
+	require.NotNil(t, module.Bootstrapper)
+	assert.False(t, module.Bootstrapper.IsStarted(context.Background()))
+	require.NotNil(t, module.HealthRegistry)
+}
+
+// TestSetup_WithMeter_RegistersMetricsOnGivenRegistry guards against Setup
+// swapping in a fresh registry: adapters built before core (persistence-gorm's
+// latest block store) share the caller's registry and must find core's
+// metrics on it.
+func TestSetup_WithMeter_RegistersMetricsOnGivenRegistry(t *testing.T) {
+	metrics.SetDefaultMeter(noop.Meter{})
+	t.Cleanup(func() { metrics.SetDefaultMeter(nil) })
+	registry := metrics.NewRegistry()
+
+	_, err := Setup(&ConfigManagers{}, nil, nil, nil, nil, nil, nil, nil, nil, registry, nil)
+
+	require.NoError(t, err)
+	_, err = registry.GetCounter(metrics.EventsMetricCounter)
+	assert.NoError(t, err)
+	_, err = registry.GetCounter(metrics.FailuresMetricCounter)
+	assert.NoError(t, err)
+	_, err = registry.GetGauge(metrics.LastSlotUpdateMetricGauge)
+	assert.NoError(t, err)
 }

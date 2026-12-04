@@ -13,12 +13,12 @@ naryo:
     - id: "00000000-0000-0000-0000-000000000001"
       name: "solana-node"
       type: "SOLANA"
+      commitment: "FINALIZED"
       connection:
         type: "WS"
         endpoint:
           url: "ws://localhost:8900"
         retry:
-          maxRetries: 5
           initialDelay: 1s
           maxDelay: 30s
           multiplier: 2.0
@@ -26,6 +26,29 @@ naryo:
         method: "PUBSUB"
         initialSlot: 100
         interval: 1s
+    - id: "00000000-0000-0000-0000-000000000006"
+      name: "solana-grpc-node"
+      type: "SOLANA"
+      connection:
+        type: "HTTP"
+        endpoint:
+          url: "http://localhost:10000"
+      subscription:
+        method: "GRPC"
+        token: "secret-token"
+        bufferSize: 2500
+      backfillRpc:
+        connection:
+          type: "HTTP"
+          endpoint:
+            url: "http://localhost:8899"
+          retry:
+            initialDelay: 2s
+            maxDelay: 20s
+            multiplier: 1.5
+        subscription:
+          method: "POLL"
+          interval: 1s
 
   broadcasting:
     configuration:
@@ -33,11 +56,6 @@ naryo:
         type: "HTTP"
         endpoint:
           url: "http://localhost:8080"
-        retry:
-          maxRetries: 5
-          initialDelay: 1s
-          maxDelay: 30s
-          multiplier: 2.0
     broadcasters:
       - id: "00000000-0000-0000-0000-000000000003"
         configurationId: "00000000-0000-0000-0000-000000000002"
@@ -56,6 +74,48 @@ naryo:
         - "0xabc123"
       statuses:
         - "FAILED"
+    - id: "00000000-0000-0000-0000-000000000005"
+      name: "factory-filter"
+      nodeId: "00000000-0000-0000-0000-000000000001"
+      type: "EVENT"
+      scope: "GLOBAL"
+      specification:
+        strategy: "ANCHOR"
+        source: "EMIT_CPI"
+        signature: "MintDeployed(pubkey,pubkey)"
+      dynamicFilters:
+        - type: "EVENT"
+          name: "mint-filter"
+          scope: "CONTRACT"
+          contractAddress: "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ"
+          specification:
+            strategy: "ANCHOR"
+            source: "INSTRUCTION"
+            signature: "deactivate()"
+            accountAddressPosition: 0
+        - type: "EVENT"
+          name: "spl-mint-filter"
+          scope: "GLOBAL"
+          specification:
+            strategy: "SPL_NATIVE"
+            instruction: "mintTo"
+            mintAddressPosition: 1
+        - type: "TRANSACTION"
+          name: "failed-mint-transaction-filter"
+          identifierType: "ADDRESSES"
+          valuePositions: [1]
+          statuses:
+            - "FAILED"
+        - type: "EVENT"
+          name: "issued-filter"
+          scope: "CONTRACT"
+          contractAddress: "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ"
+          specification:
+            strategy: "ANCHOR"
+            source: "EMIT_CPI"
+            signature: "Issued(address,address,address,uint64)"
+            accountAddressPosition: 0
+            addressParameterPosition: 0
 
   stores:
     - nodeId: "00000000-0000-0000-0000-000000000001"
@@ -66,5 +126,13 @@ naryo:
           targets:
             - type: "TRANSACTION"
               destination: "transactions"
-        - type: "FILTER_SYNC"
-          destination: "filters"
+
+  retry:
+    triggers:
+      default:
+        initialDelay: 2s
+        maxDelay: 1m
+      slotProcessor:
+        maxRetries: 10
+      eventBroadcaster:
+        multiplier: 1.5

@@ -4,6 +4,7 @@ package eventstore
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
 	"testing"
 
@@ -14,8 +15,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 )
 
 func newSolanaContractEvent(t *testing.T, opts ...func(*solanaContractEventFixture)) event.SolanaContractEvent {
@@ -29,15 +31,16 @@ func newSolanaContractEvent(t *testing.T, opts ...func(*solanaContractEventFixtu
 		programID:  "11111111111111111111111111111111",
 		signature:  "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW",
 		slot:       42,
+		index:      0,
 		parameters: []parameter.ContractEventParameter{param},
 		eventName:  "Transfer",
-		status:     event.ContractEventStatusConfirmed,
+		commitment: common.CommitmentConfirmed,
 	}
 	for _, opt := range opts {
 		opt(&f)
 	}
 
-	e, err := event.NewSolanaContractEvent(f.nodeID, f.programID, f.signature, f.slot, f.parameters, f.eventName, f.status)
+	e, err := event.NewSolanaContractEvent(f.nodeID, uuid.New(), f.programID, f.signature, f.slot, f.index, f.parameters, f.eventName, f.commitment)
 	require.NoError(t, err)
 
 	return e
@@ -48,9 +51,10 @@ type solanaContractEventFixture struct {
 	programID  string
 	signature  string
 	slot       uint64
+	index      int
 	parameters []parameter.ContractEventParameter
 	eventName  string
-	status     event.ContractEventStatus
+	commitment common.Commitment
 }
 
 func withoutParameters(f *solanaContractEventFixture) {
@@ -71,7 +75,7 @@ func newMockedContractStore(t *testing.T) (*SolanaContractEventStore, sqlmock.Sq
 
 	mock.MatchExpectationsInOrder(false)
 
-	return NewSolanaContractEventStore(gormDB), mock
+	return NewSolanaContractEventStore(gormDB, nil), mock
 }
 
 func TestSolanaContractEventStore_Save(t *testing.T) {
@@ -104,6 +108,25 @@ func TestSolanaContractEventStore_Save(t *testing.T) {
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("StoresNULAsEscapedJSON", func(t *testing.T) {
+		param, err := parameter.NewSolanaStringParameter(0, "NUL\x00Token")
+		require.NoError(t, err)
+		s, mock := newMockedContractStore(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(`INSERT INTO "solana_contract_events"`).WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectExec(`INSERT INTO "contract_event_parameters"`).
+			WithArgs(sqlmock.AnyArg(), "STRING", 0, escapedNULValue{}, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(1, 1))
+		mock.ExpectCommit()
+
+		err = s.Save(context.Background(), newSolanaContractEvent(t, func(f *solanaContractEventFixture) {
+			f.parameters = []parameter.ContractEventParameter{param}
+		}))
+
+		assert.NoError(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
 	t.Run("WrapsPersistenceFailure", func(t *testing.T) {
 		s, mock := newMockedContractStore(t)
 		dbErr := errors.New("connection reset")
@@ -120,10 +143,19 @@ func TestSolanaContractEventStore_Save(t *testing.T) {
 	})
 }
 
+type escapedNULValue struct{}
+
+func (escapedNULValue) Match(v driver.Value) bool {
+	switch b := v.(type) {
+	case []byte:
+		return string(b) == `"NUL\u0000Token"`
+	case string:
+		return b == `"NUL\u0000Token"`
+	default:
+		return false
+	}
+}
+
 func TestNewSolanaContractEventStore(t *testing.T) {
-	db := &gorm.DB{}
-
-	s := NewSolanaContractEventStore(db)
-
-	assert.Same(t, db, s.DB())
+	assertStoreUsesDB(t, NewSolanaContractEventStore)
 }

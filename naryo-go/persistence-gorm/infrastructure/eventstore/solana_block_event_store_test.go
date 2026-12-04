@@ -10,12 +10,14 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func newSolanaBlockEvent(t *testing.T, opts ...func(*solanaBlockEventFixture)) event.SolanaBlockEvent {
@@ -80,7 +82,7 @@ func newMockedBlockStore(t *testing.T) (*SolanaBlockEventStore, sqlmock.Sqlmock)
 
 	mock.MatchExpectationsInOrder(false)
 
-	return NewSolanaBlockEventStore(gormDB), mock
+	return NewSolanaBlockEventStore(gormDB, nil), mock
 }
 
 func TestSolanaBlockEventStore_Save(t *testing.T) {
@@ -139,6 +141,47 @@ func TestSolanaBlockEventStore_Save(t *testing.T) {
 		assert.ErrorContains(t, err, "gorm solana block event store:")
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+
+	t.Run("AlreadyStored", func(t *testing.T) {
+		s, mock := newMockedBlockStore(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(`INSERT INTO "solana_block_events"`).WillReturnError(&pgconn.PgError{Code: "23505", ConstraintName: "idx_solana_block_events_node_blockhash"})
+		mock.ExpectRollback()
+
+		err := s.Save(context.Background(), newSolanaBlockEvent(t))
+
+		assert.ErrorIs(t, err, domainerrors.ErrAlreadyExists)
+		assert.ErrorContains(t, err, "gorm solana block event store: SolanaBlockEvent with node ")
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("OtherUniqueViolationIsNotAlreadyStored", func(t *testing.T) {
+		s, mock := newMockedBlockStore(t)
+		dbErr := &pgconn.PgError{Code: "23505", ConstraintName: "another_index"}
+		mock.ExpectBegin()
+		mock.ExpectExec(`INSERT INTO "solana_block_events"`).WillReturnError(dbErr)
+		mock.ExpectRollback()
+
+		err := s.Save(context.Background(), newSolanaBlockEvent(t))
+
+		assert.NotErrorIs(t, err, domainerrors.ErrAlreadyExists)
+		assert.ErrorIs(t, err, dbErr)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("OtherErrorOnIndexIsNotAlreadyStored", func(t *testing.T) {
+		s, mock := newMockedBlockStore(t)
+		dbErr := &pgconn.PgError{Code: "23503", ConstraintName: "idx_solana_block_events_node_blockhash"}
+		mock.ExpectBegin()
+		mock.ExpectExec(`INSERT INTO "solana_block_events"`).WillReturnError(dbErr)
+		mock.ExpectRollback()
+
+		err := s.Save(context.Background(), newSolanaBlockEvent(t))
+
+		assert.NotErrorIs(t, err, domainerrors.ErrAlreadyExists)
+		assert.ErrorIs(t, err, dbErr)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 func TestSolanaBlockEventStore_GetLatest(t *testing.T) {
@@ -185,9 +228,5 @@ func TestSolanaBlockEventStore_GetLatest(t *testing.T) {
 }
 
 func TestNewBlockEventStore(t *testing.T) {
-	db := &gorm.DB{}
-
-	s := NewSolanaBlockEventStore(db)
-
-	assert.Same(t, db, s.DB())
+	assertStoreUsesDB(t, NewSolanaBlockEventStore)
 }

@@ -8,9 +8,9 @@ import (
 
 	"github.com/mr-tron/base58"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter/solana"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
 // DecodeBuffer reads defs sequentially, in order, from data — a

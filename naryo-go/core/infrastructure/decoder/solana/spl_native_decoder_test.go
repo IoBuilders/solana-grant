@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/decoder"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter/solana"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/decoder"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
 const (
@@ -170,11 +170,11 @@ func TestSplNativeDecoder_Decode_UnsupportedBatchInstruction(t *testing.T) {
 
 func TestSplNativeDecoder_Decode_WrongSpecificationType(t *testing.T) {
 	accountAddress := "acct"
-	anchorSpec, err := solana.NewAnchorSpecification(solana.AnchorSourceInstruction, &accountAddress, "someEvent", nil)
+	anchorSpec, err := solana.NewAnchorSpecification(solana.AnchorSourceInstruction, &accountAddress, nil, "someEvent", nil)
 	require.NoError(t, err)
 	raw := decoder.RawPayload{Data: []byte{discriminatorOf(t, solana.SplInstructionTransfer)}, Accounts: []string{acc0}}
 
-	params, decodeErr := SplNativeDecoder{}.Decode(*anchorSpec, raw)
+	params, decodeErr := SplNativeDecoder{}.Decode(anchorSpec, raw)
 
 	require.Error(t, decodeErr)
 	assert.Nil(t, params)

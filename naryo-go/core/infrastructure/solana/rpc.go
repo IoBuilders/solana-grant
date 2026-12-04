@@ -5,8 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 )
+
+// The Solana JSON-RPC methods SolanaRpcBlockInteractor calls. A rate limit's
+// buckets match these names.
+const (
+	methodGetBlock  = "getBlock"
+	methodGetSlot   = "getSlot"
+	methodGetBlocks = "getBlocks"
+)
+
+// maxDiscardedBodyBytes caps how much of a 429 response body is read and
+// discarded before it is closed.
+const maxDiscardedBodyBytes = 4 << 10
 
 // rpcRequest is a JSON-RPC 2.0 request envelope. id is fixed since each
 // call is a single HTTP request/response pair — there is no persistent
@@ -55,6 +68,13 @@ func (i *SolanaRpcBlockInteractor) call(ctx context.Context, method string, para
 		return fmt.Errorf("solana rpc: %s request failed: %w", method, err)
 	}
 	defer func() { _ = httpResp.Body.Close() }()
+
+	if httpResp.StatusCode == http.StatusTooManyRequests {
+		// Reading the body to EOF lets the client reuse the connection for the
+		// retry; it's bounded so a large body can't hold the call up
+		_, _ = io.Copy(io.Discard, io.LimitReader(httpResp.Body, maxDiscardedBodyBytes))
+		return &TooManyRequestsError{Method: method, Header: httpResp.Header.Clone()}
+	}
 
 	var resp rpcResponse
 	if err := json.NewDecoder(httpResp.Body).Decode(&resp); err != nil {

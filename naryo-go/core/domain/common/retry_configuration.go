@@ -1,21 +1,31 @@
 package common
 
 import (
+	"math"
 	"time"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
+// DefaultMaxRetries is the number of attempts used when none is configured.
+const DefaultMaxRetries = 5
+
+// InfiniteRetries is a number of attempts that never runs out in practice
+// (math.MaxInt, an int64 on 64-bit platforms). DefaultRetryConfiguration
+// doesn't use it: a caller that must not give up and skip data, such as a
+// subscriber, sets it explicitly. A context cancellation still stops the
+// retries.
+const InfiniteRetries = math.MaxInt
+
 const (
-	defaultMaxRetries   = 5
 	defaultInitialDelay = time.Second
 	defaultMaxDelay     = 30 * time.Second
 	defaultMultiplier   = 2.0
 )
 
-// RetryConfiguration drives the exponential backoff applied when a Node
-// connection drops: delays start at InitialDelay and grow by Multiplier up to
-// MaxDelay, for at most MaxRetries attempts.
+// RetryConfiguration drives an exponential backoff: delays
+// start at InitialDelay and grow by Multiplier up to MaxDelay, for at most
+// MaxRetries attempts, the first one included.
 type RetryConfiguration struct {
 	MaxRetries   int
 	InitialDelay time.Duration
@@ -23,11 +33,11 @@ type RetryConfiguration struct {
 	Multiplier   float64
 }
 
-// DefaultRetryConfiguration returns the standard backoff policy: 5 retries,
-// starting at 1s, doubling up to 30s.
+// DefaultRetryConfiguration returns the standard backoff policy:
+// DefaultMaxRetries attempts, starting at 1s, doubling up to 30s.
 func DefaultRetryConfiguration() *RetryConfiguration {
 	return &RetryConfiguration{
-		MaxRetries:   defaultMaxRetries,
+		MaxRetries:   DefaultMaxRetries,
 		InitialDelay: defaultInitialDelay,
 		MaxDelay:     defaultMaxDelay,
 		Multiplier:   defaultMultiplier,

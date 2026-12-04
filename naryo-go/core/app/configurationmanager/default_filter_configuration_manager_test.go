@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // --- stubs ---
@@ -43,6 +43,7 @@ func (s *stubDomainFilter) ID() uuid.UUID           { return s.id }
 func (s *stubDomainFilter) Name() filter.Name       { return filter.Name("stub") }
 func (s *stubDomainFilter) NodeID() uuid.UUID       { return uuid.Nil }
 func (s *stubDomainFilter) Type() filter.FilterType { return filter.FilterTypeEvent }
+func (s *stubDomainFilter) Addresses() []string     { return nil }
 
 // --- tests ---
 

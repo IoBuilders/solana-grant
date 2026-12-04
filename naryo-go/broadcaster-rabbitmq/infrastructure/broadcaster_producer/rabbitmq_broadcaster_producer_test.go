@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/rabbitmq/amqp091-go"
@@ -15,13 +16,14 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/event_mapper"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/event_mapper"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
 )
 
 // --- doubles ---
@@ -40,6 +42,37 @@ type fakePublisher struct {
 	calls      []publishCall
 	failFor    map[string]error
 	failAlways error
+
+	closeLog *[]string
+	closeErr error
+	closes   int
+}
+
+func (f *fakePublisher) Close() error {
+	f.closes++
+	if f.closeLog != nil {
+		*f.closeLog = append(*f.closeLog, "channel")
+	}
+	return f.closeErr
+}
+
+// fakeConnection records how it was closed and returns closeErr.
+type fakeConnection struct {
+	closeLog *[]string
+	closeErr error
+	closes   int
+	deadline time.Time
+}
+
+func (f *fakeConnection) Close() error {
+	f.closes++
+	*f.closeLog = append(*f.closeLog, "connection")
+	return f.closeErr
+}
+
+func (f *fakeConnection) CloseDeadline(deadline time.Time) error {
+	f.deadline = deadline
+	return f.Close()
 }
 
 func (f *fakePublisher) PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp091.Publishing) error {
@@ -98,7 +131,7 @@ func newTestBlockEvent(t *testing.T) event.SolanaBlockEvent {
 
 func newTestContractEvent(t *testing.T) event.SolanaContractEvent {
 	t.Helper()
-	e, err := event.NewSolanaContractEvent(uuid.New(), "Prog111", "5abc", 1, nil, "MintDeployed", event.ContractEventStatusConfirmed)
+	e, err := event.NewSolanaContractEvent(uuid.New(), uuid.New(), "Prog111", "5abc", 1, 0, nil, "MintDeployed", common.CommitmentConfirmed)
 	require.NoError(t, err)
 	return e
 }
@@ -362,4 +395,68 @@ func TestTLSMinVersion(t *testing.T) {
 
 	_, err = tlsMinVersion(broadcaster.TLSAlgorithm("TLSv1.1"))
 	assert.ErrorContains(t, err, `unsupported TLS algorithm "TLSv1.1"`)
+}
+
+// --- Close ---
+
+func newClosableTestProducer() (*RabbitMQBroadcasterProducer, *fakePublisher, *fakeConnection, *[]string) {
+	var closeLog []string
+	channel := &fakePublisher{closeLog: &closeLog}
+	conn := &fakeConnection{closeLog: &closeLog}
+	return &RabbitMQBroadcasterProducer{channel: channel, connection: conn}, channel, conn, &closeLog
+}
+
+func TestRabbitMQBroadcasterProducer_Close_ClosesChannelThenConnection(t *testing.T) {
+	p, channel, conn, closeLog := newClosableTestProducer()
+
+	require.NoError(t, p.Close(context.Background()))
+
+	assert.Equal(t, []string{"channel", "connection"}, *closeLog)
+	assert.Equal(t, 1, channel.closes)
+	assert.Equal(t, 1, conn.closes)
+	assert.True(t, conn.deadline.IsZero(), "without a ctx deadline the connection is closed without one")
+}
+
+func TestRabbitMQBroadcasterProducer_Close_UsesContextDeadlineForConnection(t *testing.T) {
+	p, _, conn, _ := newClosableTestProducer()
+	deadline := time.Now().Add(time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+
+	require.NoError(t, p.Close(ctx))
+
+	assert.True(t, conn.deadline.Equal(deadline))
+}
+
+func TestRabbitMQBroadcasterProducer_Close_SecondCallIsNoOp(t *testing.T) {
+	p, channel, conn, _ := newClosableTestProducer()
+	channel.closeErr = errors.New("channel boom")
+
+	require.Error(t, p.Close(context.Background()))
+	assert.NoError(t, p.Close(context.Background()))
+
+	assert.Equal(t, 1, channel.closes)
+	assert.Equal(t, 1, conn.closes)
+}
+
+func TestRabbitMQBroadcasterProducer_Close_JoinsErrors(t *testing.T) {
+	p, channel, conn, closeLog := newClosableTestProducer()
+	channelErr := errors.New("channel boom")
+	connErr := errors.New("connection boom")
+	channel.closeErr = channelErr
+	conn.closeErr = connErr
+
+	err := p.Close(context.Background())
+
+	assert.ErrorIs(t, err, channelErr)
+	assert.ErrorIs(t, err, connErr)
+	assert.Equal(t, []string{"channel", "connection"}, *closeLog, "a failing channel close still closes the connection")
+}
+
+func TestRabbitMQBroadcasterProducer_Close_AlreadyClosedIsNotAnError(t *testing.T) {
+	p, channel, conn, _ := newClosableTestProducer()
+	channel.closeErr = amqp091.ErrClosed
+	conn.closeErr = amqp091.ErrClosed
+
+	assert.NoError(t, p.Close(context.Background()))
 }

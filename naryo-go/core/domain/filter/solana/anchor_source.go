@@ -6,14 +6,13 @@ package solana
 type AnchorSource string
 
 const (
-	AnchorSourceEmitLog     AnchorSource = "EMIT_LOG"
 	AnchorSourceEmitCPI     AnchorSource = "EMIT_CPI"
 	AnchorSourceInstruction AnchorSource = "INSTRUCTION"
 )
 
 func (s AnchorSource) IsValid() bool {
 	switch s {
-	case AnchorSourceEmitLog, AnchorSourceEmitCPI, AnchorSourceInstruction:
+	case AnchorSourceEmitCPI, AnchorSourceInstruction:
 		return true
 	}
 	return false

@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
-	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmapper"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/domain/broadcaster"
+	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmapper"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 const rootProperty = "naryo"
@@ -163,4 +163,14 @@ naryo:
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 		assert.Nil(t, mapped)
 	})
+}
+
+func TestBroadcasterRabbitMQModule_Close_NilModule(t *testing.T) {
+	var module *BroadcasterRabbitMQModule
+
+	assert.NoError(t, module.Close(context.Background()))
+}
+
+func TestBroadcasterRabbitMQModule_Close_WithoutProducer(t *testing.T) {
+	assert.NoError(t, (&BroadcasterRabbitMQModule{}).Close(context.Background()))
 }

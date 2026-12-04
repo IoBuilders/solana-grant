@@ -5,7 +5,7 @@ package eventmapper
 import (
 	"github.com/stretchr/testify/mock"
 
-	coremapping "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/mapping"
+	coremapping "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/mapping"
 )
 
 // EventToJsonMapperMock is a testify mock double for

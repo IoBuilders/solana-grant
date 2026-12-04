@@ -1,6 +1,6 @@
 package parameter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 
 // SolanaFloatParameter is the Solana implementation of a floating point
 // argument (Anchor's f32/f64 IDL types).

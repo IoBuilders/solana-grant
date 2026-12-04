@@ -15,19 +15,23 @@ services:
       timeout: 5s
       retries: 10
 
-  # Local Solana RPC node for testing: a fast in-memory validator
-  # (https://github.com/solana-foundation/surfpool). Runs with --offline, so it starts from an
-  # empty chain (built-in SPL Token, Token-2022 and ATA programs only) instead of forking mainnet
-  # accounts on demand: no dependency on, or rate limiting by, the public mainnet RPC. State is
-  # lost on restart, so re-airdrop the deploy wallet and redeploy the programs afterwards.
-  # Ships its own HEALTHCHECK (a getHealth RPC call), so `condition: service_healthy` below just works.
+  # Local Solana node for testing: a fast in-memory validator that forks mainnet accounts on
+  # demand (https://github.com/solana-foundation/surfpool), plus the Yellowstone gRPC Geyser
+  # plugin, so it serves both JSON-RPC (POLL nodes, e.g. the default config) and Yellowstone gRPC
+  # (GRPC nodes, e.g. the quickstart). Built from docker/surfpool-yellowstone, pinned to surfpool
+  # 1.5.0; the first build compiles the plugin from source and takes a while. It has no gRPC replay
+  # window, so a GRPC node always starts streaming at the tip. Inherits surfpool's own HEALTHCHECK
+  # (a getHealth RPC call), so `condition: service_healthy` below just works.
   surfpool:
-    image: surfpool/surfpool:1.5.0
-    command: ["start", "--no-tui", "--offline"]
+    build:
+      context: docker/surfpool-yellowstone
+    image: naryo-surfpool-yellowstone:1.5.0
+    command: ["start", "--host", "0.0.0.0", "--no-tui", "-g", "/etc/surfpool/yellowstone.json"]
     ports:
       - "8899:8899" # RPC
       - "8900:8900" # WebSocket
       - "18488:18488" # Studio dashboard
+      - "10000:10000" # Yellowstone gRPC
 
   naryo-server:
     build:
@@ -45,6 +49,10 @@ services:
       # Point at the surfpool service instead of the application.yml default (localhost:8899,
       # which inside this container means the container itself, not the host machine).
       SOLANA_NODE_URL: ${SOLANA_NODE_URL:-http://surfpool:8899}
+      # Only read by GRPC configs (e.g. `make example-quickstart`): the surfpool service's
+      # Yellowstone gRPC endpoint, and its token (surfpool accepts any non-empty one).
+      SOLANA_GRPC_URL: ${SOLANA_GRPC_URL:-http://surfpool:10000}
+      SOLANA_GRPC_TOKEN: ${SOLANA_GRPC_TOKEN:-test}
       # Empty by default (falls back to whatever the loaded config's own default is); set on the
       # host (e.g. `make example-quickstart`, which points it at the quickstart-receiver service
       # below) to send broadcasts somewhere real.

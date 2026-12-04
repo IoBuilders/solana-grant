@@ -3,7 +3,7 @@ package trigger
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 // Trigger consumes an Event that a Dispatcher has fanned out. Supports lets a
@@ -23,15 +23,4 @@ type Trigger interface {
 // is a marker: it adds no methods over Trigger.
 type PermanentTrigger interface {
 	Trigger
-}
-
-// DisposableTrigger is a one-shot Trigger, such as an event-confirmation
-// watcher. Once IsExpired reports true, the Dispatcher drops it after the
-// current Dispatch call returns.
-type DisposableTrigger interface {
-	Trigger
-
-	// IsExpired reports whether this Trigger has fulfilled its purpose and
-	// must be removed from the Dispatcher.
-	IsExpired() bool
 }

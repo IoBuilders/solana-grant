@@ -33,6 +33,18 @@ func TestDomainErrors_Sentinels(t *testing.T) {
 		assert.Equal(t, "Node with id "+id.String()+" not found", err.Error())
 	})
 
+	t.Run("AlreadyExists", func(t *testing.T) {
+		err := NewEntityAlreadyExistsError("SolanaTransactionEvent", "signature abc")
+		assert.ErrorIs(t, err, ErrAlreadyExists)
+		assert.NotErrorIs(t, err, ErrValidation)
+		assert.NotErrorIs(t, err, ErrNotFound)
+
+		var domainErr DomainError
+		assert.ErrorAs(t, err, &domainErr)
+		assert.Equal(t, ErrorCodeEntityAlreadyExists, domainErr.ErrorCode())
+		assert.Equal(t, "SolanaTransactionEvent with signature abc already exists", err.Error())
+	})
+
 	t.Run("Decoding", func(t *testing.T) {
 		err := NewBufferUnderflowError(0, 8, 3)
 		assert.ErrorIs(t, err, ErrDecoding)

@@ -1,4 +1,4 @@
-module gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka
+module gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka
 
 go 1.26.1
 
@@ -6,7 +6,7 @@ require (
 	github.com/IBM/sarama v1.60.2
 	github.com/google/uuid v1.6.0
 	github.com/stretchr/testify v1.12.1
-	gitlab.com/iobuilders/projects/eng/naryo-go/core v0.0.0
+	gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core v0.0.0
 )
 
 require (
@@ -31,6 +31,7 @@ require (
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/spf13/viper v1.21.0 // indirect
+	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.55.0 // indirect
@@ -39,4 +40,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace gitlab.com/iobuilders/projects/eng/naryo-go/core => ../core
+replace gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core => ../core

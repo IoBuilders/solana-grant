@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 func newTarget(t *testing.T, targetType TargetType, destination string) EventTarget {
@@ -90,25 +90,8 @@ func TestEventConfiguration_New(t *testing.T) {
 	})
 }
 
-func TestFilterSyncConfiguration_New(t *testing.T) {
-	t.Run("Valid", func(t *testing.T) {
-		cfg, err := NewFilterSyncConfiguration(Destination("filters"))
-		assert.NoError(t, err)
-		assert.Equal(t, TypeFilterSync, cfg.Type())
-		assert.Equal(t, Destination("filters"), cfg.Destination())
-	})
-
-	t.Run("DestinationIsOptional", func(t *testing.T) {
-		cfg, err := NewFilterSyncConfiguration(Destination(""))
-		require.NoError(t, err)
-		assert.Equal(t, TypeFilterSync, cfg.Type())
-		assert.Empty(t, cfg.Destination())
-	})
-}
-
 func TestTypes_IsValid(t *testing.T) {
 	assert.True(t, TypeEvent.IsValid())
-	assert.True(t, TypeFilterSync.IsValid())
 	assert.False(t, Type("SLOT").IsValid())
 
 	assert.True(t, StrategyBlockBased.IsValid())

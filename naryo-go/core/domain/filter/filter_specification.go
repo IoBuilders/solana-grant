@@ -1,6 +1,6 @@
 package filter
 
-import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+import "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 
 // Specification is the chain-specific description a Filter matches events
 // against. Each chain package provides its own concrete implementations (see
@@ -8,6 +8,7 @@ import "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
 // differs per strategy. This interface is the port those implementations
 // satisfy, keeping the filter aggregate chain-agnostic.
 type Specification interface {
+	AddressProvider
 	Strategy() Strategy
 
 	// EventName identifies which on-chain event/instruction this

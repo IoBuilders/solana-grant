@@ -3,7 +3,7 @@ package configurationmanager
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
 )
 
 type BroadcasterConfigurationConfigurationManager interface {

@@ -3,7 +3,7 @@ package filter
 import (
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
 
 // Name is the human-readable, non-blank identifier of a Filter.

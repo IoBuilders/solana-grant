@@ -12,11 +12,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 // --- stubs ---
@@ -25,20 +26,23 @@ type stubEvent struct {
 	typ event.Type
 }
 
+func (stubEvent) EventID() uuid.UUID      { return uuid.New() }
 func (e stubEvent) EventType() event.Type { return e.typ }
 func (stubEvent) NodeID() uuid.UUID       { return uuid.Nil }
 
 // stubContractEvent is a hand-written ContractEvent test double.
 type stubContractEvent struct {
-	eventName string
-	status    event.ContractEventStatus
+	eventName  string
+	commitment common.Commitment
 }
 
+func (stubContractEvent) EventID() uuid.UUID                             { return uuid.New() }
 func (stubContractEvent) EventType() event.Type                          { return event.TypeContract }
 func (stubContractEvent) NodeID() uuid.UUID                              { return uuid.Nil }
 func (stubContractEvent) Parameters() []parameter.ContractEventParameter { return nil }
 func (e stubContractEvent) EventName() string                            { return e.eventName }
-func (e stubContractEvent) Status() event.ContractEventStatus            { return e.status }
+func (e stubContractEvent) Commitment() common.Commitment                { return e.commitment }
+func (stubContractEvent) FilterID() uuid.UUID                            { return uuid.Nil }
 
 // stubSpecification is a Specification test double whose Matches result is
 // configured per test.
@@ -49,6 +53,9 @@ type stubSpecification struct {
 func (stubSpecification) Strategy() filter.Strategy          { return filter.Strategy("STUB") }
 func (stubSpecification) EventName() string                  { return "stub-event" }
 func (s stubSpecification) Matches(event.ContractEvent) bool { return s.matches }
+func (stubSpecification) Addresses() []string {
+	return nil
+}
 
 func mustEventFilter(t *testing.T, matches bool) *filter.EventFilter {
 	t.Helper()
@@ -214,7 +221,7 @@ func TestEventRoutingService_Match_ContractEvent_MatchesFilterTargetWhenEventFil
 	)
 	require.NoError(t, s.Reload(context.Background()))
 
-	matched, err := s.Match(context.Background(), stubContractEvent{eventName: "Transfer", status: event.ContractEventStatusConfirmed})
+	matched, err := s.Match(context.Background(), stubContractEvent{eventName: "Transfer", commitment: common.CommitmentConfirmed})
 
 	require.NoError(t, err)
 	assert.Equal(t, []*broadcaster.Broadcaster{filterBroadcaster}, matched)

@@ -6,11 +6,14 @@ import "errors"
 type ErrorCode string
 
 // Sentinels wrapped by domain errors, so callers can match with
-// errors.Is(err, ErrValidation) / errors.Is(err, ErrNotFound) / errors.Is(err, ErrDecoding).
+// errors.Is(err, ErrValidation) / errors.Is(err, ErrNotFound) / errors.Is(err, ErrDecoding) /
+// errors.Is(err, ErrAlreadyExists) / errors.Is(err, ErrUntrusted).
 var (
-	ErrValidation = errors.New("validation error")
-	ErrNotFound   = errors.New("not found error")
-	ErrDecoding   = errors.New("decoding error")
+	ErrValidation    = errors.New("validation error")
+	ErrNotFound      = errors.New("not found error")
+	ErrDecoding      = errors.New("decoding error")
+	ErrAlreadyExists = errors.New("already exists error")
+	ErrUntrusted     = errors.New("untrusted error")
 )
 
 // DomainError is implemented by every error produced by this package.
@@ -51,4 +54,14 @@ func NewNotFoundDomainError(code ErrorCode, message string) error {
 // NewDecodingDomainError builds a DomainError wrapping ErrDecoding.
 func NewDecodingDomainError(code ErrorCode, message string) error {
 	return &domainError{sentinel: ErrDecoding, code: code, message: message}
+}
+
+// NewAlreadyExistsDomainError builds a DomainError wrapping ErrAlreadyExists.
+func NewAlreadyExistsDomainError(code ErrorCode, message string) error {
+	return &domainError{sentinel: ErrAlreadyExists, code: code, message: message}
+}
+
+// NewUntrustedDomainError builds a DomainError wrapping ErrUntrusted.
+func NewUntrustedDomainError(code ErrorCode, message string) error {
+	return &domainError{sentinel: ErrUntrusted, code: code, message: message}
 }

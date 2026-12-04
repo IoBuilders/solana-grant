@@ -3,8 +3,8 @@ package config
 import (
 	"context"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-rabbitmq/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-rabbitmq/app/sourceprovider"
 )
 
 type EnvRabbitMQBroadcasterSourceProvider struct {

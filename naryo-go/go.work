@@ -6,5 +6,7 @@ use (
 	./broadcaster-rabbitmq
 	./core
 	./persistence-gorm
+	./interactor-helius-sdk
+	./cache-go-cache
 	./server
 )

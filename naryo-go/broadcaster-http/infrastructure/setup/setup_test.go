@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-http/domain/broadcaster"
-	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/naryo-go/core/app/configurationmapper"
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/httpclient"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-http/domain/broadcaster"
+	configurationmapperregistry "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmapper"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/httpclient"
 )
 
 // --- stubs ---
@@ -103,12 +103,6 @@ func TestSetup_RegistersHTTPConfigurationMapper(t *testing.T) {
 		broadcaster.TypeHTTP,
 		map[string]interface{}{
 			"endpoint": map[string]interface{}{"url": "http://localhost:8080"},
-			"retry": map[string]interface{}{
-				"maxRetries":   0,
-				"initialDelay": "1ms",
-				"maxDelay":     "1ms",
-				"multiplier":   1.0,
-			},
 		},
 	)
 	require.NoError(t, err)
@@ -118,7 +112,7 @@ func TestSetup_RegistersHTTPConfigurationMapper(t *testing.T) {
 	require.NoError(t, err)
 	httpConfig, ok := mapped.(*broadcaster.HTTPConfiguration)
 	require.True(t, ok)
-	assert.Equal(t, "http://localhost:8080", httpConfig.Connection.Endpoint.URL())
+	assert.Equal(t, "http://localhost:8080", httpConfig.Endpoint.URL())
 }
 
 func TestSetup_RegistersHTTPConfigurationMapper_UnmappableSource_Errors(t *testing.T) {
@@ -140,4 +134,28 @@ func TestSetup_RegistersHTTPConfigurationMapper_UnmappableSource_Errors(t *testi
 	_, err = manager.registry.Map(context.Background(), broadcaster.TypeHTTP.String(), source)
 
 	assert.Error(t, err)
+}
+
+func TestBroadcasterHttpModule_Close_AfterSetup(t *testing.T) {
+	configManager := &fakeHttpClientConfigManager{result: &httpclient.HttpClient{
+		MaxIdleConnections: 1,
+		KeepAliveDuration:  time.Second,
+		ConnectTimeout:     time.Second,
+		ReadTimeout:        time.Second,
+	}}
+	module, err := Setup(context.Background(), configManager, newFakeBroadcasterConfigConfigManager())
+	require.NoError(t, err)
+
+	require.NoError(t, module.Close(context.Background()))
+	assert.NoError(t, module.Close(context.Background()))
+}
+
+func TestBroadcasterHttpModule_Close_NilModule(t *testing.T) {
+	var module *BroadcasterHttpModule
+
+	assert.NoError(t, module.Close(context.Background()))
+}
+
+func TestBroadcasterHttpModule_Close_WithoutProducer(t *testing.T) {
+	assert.NoError(t, (&BroadcasterHttpModule{}).Close(context.Background()))
 }

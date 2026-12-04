@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/domainerrors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 )
 
 func TestNewTransactionFilter(t *testing.T) {
@@ -38,7 +38,7 @@ func TestNewTransactionFilter(t *testing.T) {
 		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeHash, []string{"0xabc"}, input)
 		require.NoError(t, err)
 
-		input[0] = TransactionStatusConfirmed // mutate caller's slice
+		input[0] = TransactionStatusSuccess // mutate caller's slice
 		assert.Equal(t, TransactionStatusFailed, f.Statuses[0])
 	})
 
@@ -140,27 +140,31 @@ func TestTransactionFilter_Matches(t *testing.T) {
 		assert.False(t, f.Matches(stubBlockTransaction{}))
 	})
 
-	t.Run("Status_ConfirmedMatchesWhenFiltered", func(t *testing.T) {
-		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeHash, []string{"sig-123"}, []TransactionStatus{TransactionStatusConfirmed})
-		require.NoError(t, err)
-		assert.True(t, f.Matches(tx))
-	})
-
-	t.Run("Status_FailedDoesNotMatchConfirmedTx", func(t *testing.T) {
-		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeHash, []string{"sig-123"}, []TransactionStatus{TransactionStatusFailed})
-		require.NoError(t, err)
-		assert.False(t, f.Matches(tx))
-	})
-
-	t.Run("Status_UnconfirmedNeverMatches", func(t *testing.T) {
+	t.Run("Status", func(t *testing.T) {
 		errMsg := "boom"
 		failedTx, err := event.NewSolanaTransactionEvent(nodeID, "sig-456", 43, nil, []string{"acc-1"}, nil, &errMsg)
 		require.NoError(t, err)
 
-		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeHash, []string{"sig-123", "sig-456"}, []TransactionStatus{TransactionStatusUnconfirmed})
-		require.NoError(t, err)
-		assert.False(t, f.Matches(tx), "confirmed tx should not match an Unconfirmed-only filter")
-		assert.False(t, f.Matches(failedTx), "failed tx should not match an Unconfirmed-only filter")
+		tests := []struct {
+			name     string
+			statuses []TransactionStatus
+			tx       event.BlockTransaction
+			want     bool
+		}{
+			{"SuccessMatchesSuccessfulTx", []TransactionStatus{TransactionStatusSuccess}, tx, true},
+			{"SuccessDoesNotMatchFailedTx", []TransactionStatus{TransactionStatusSuccess}, failedTx, false},
+			{"FailedMatchesFailedTx", []TransactionStatus{TransactionStatusFailed}, failedTx, true},
+			{"FailedDoesNotMatchSuccessfulTx", []TransactionStatus{TransactionStatusFailed}, tx, false},
+			{"DefaultMatchesSuccessfulTx", nil, tx, true},
+			{"DefaultMatchesFailedTx", nil, failedTx, true},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeHash, []string{"sig-123", "sig-456"}, tc.statuses)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, f.Matches(tc.tx))
+			})
+		}
 	})
 }
 

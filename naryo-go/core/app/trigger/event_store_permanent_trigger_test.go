@@ -13,10 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event/parameter"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/store/feature"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store/feature"
 )
 
 // --- stubs ---
@@ -102,8 +103,8 @@ func mustSolanaTransactionEvent(t *testing.T) event.SolanaTransactionEvent {
 func mustSolanaContractEvent(t *testing.T) event.SolanaContractEvent {
 	t.Helper()
 	e, err := event.NewSolanaContractEvent(
-		uuid.New(), "programID", "signature", 1,
-		[]parameter.ContractEventParameter{}, "eventName", event.ContractEventStatusConfirmed,
+		uuid.New(), uuid.New(), "programID", "signature", 1, 0,
+		[]parameter.ContractEventParameter{}, "eventName", common.CommitmentConfirmed,
 	)
 	require.NoError(t, err)
 	return e
@@ -125,20 +126,6 @@ func newActiveEventConfig(t *testing.T, nodeID uuid.UUID, targetTypes ...feature
 	require.NoError(t, err)
 	cfg, err := store.NewActiveConfiguration(nodeID, store.TypeGorm, map[feature.Type]feature.Configuration{
 		feature.TypeEvent: eventConfig,
-	})
-	require.NoError(t, err)
-	return cfg
-}
-
-// newActiveConfigWithoutEventFeature builds an ActiveConfiguration for nodeID
-// that configures a feature other than EVENT, so the node is active but has
-// nothing to route the event through.
-func newActiveConfigWithoutEventFeature(t *testing.T, nodeID uuid.UUID) store.Configuration {
-	t.Helper()
-	latestBlockConfig, err := feature.NewLatestBlockConfiguration(feature.Destination(""))
-	require.NoError(t, err)
-	cfg, err := store.NewActiveConfiguration(nodeID, store.TypeGorm, map[feature.Type]feature.Configuration{
-		feature.TypeLatestBlock: latestBlockConfig,
 	})
 	require.NoError(t, err)
 	return cfg
@@ -219,20 +206,6 @@ func TestEventStorePermanentTrigger_Process_NoActiveConfigForNode_DoesNothing(t 
 			newActiveEventConfig(t, uuid.New(), feature.TargetTypeBlock), // a different node
 			mustInactiveConfiguration(t, e.NodeID()),                     // this node, but inactive
 		},
-	}
-	trg := NewEventStorePermanentTrigger[event.SolanaBlockEvent, event.SolanaTransactionEvent, event.SolanaContractEvent](blockStore, &fakeTransactionStore{}, &fakeContractStore{}, configManager)
-
-	err := trg.Process(context.Background(), e)
-
-	require.NoError(t, err)
-	assert.Empty(t, blockStore.saved)
-}
-
-func TestEventStorePermanentTrigger_Process_NoEventFeatureConfigured_DoesNothing(t *testing.T) {
-	blockStore := &fakeBlockStore{}
-	e := mustSolanaBlockEvent(t)
-	configManager := &stubStoreConfigurationManager{
-		configs: []store.Configuration{newActiveConfigWithoutEventFeature(t, e.NodeID())},
 	}
 	trg := NewEventStorePermanentTrigger[event.SolanaBlockEvent, event.SolanaTransactionEvent, event.SolanaContractEvent](blockStore, &fakeTransactionStore{}, &fakeContractStore{}, configManager)
 

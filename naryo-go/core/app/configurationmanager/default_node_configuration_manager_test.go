@@ -5,16 +5,17 @@ package configurationmanager
 import (
 	"context"
 	"errors"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/common"
 	"testing"
+
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/descriptor"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/app/sourceprovider"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/node"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/sourceprovider"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/node"
 )
 
 // --- stubs ---
@@ -44,9 +45,9 @@ func newNode(t *testing.T) *node.Node {
 	require.NoError(t, err)
 	conn, err := common.NewWsConnection(endpoint, common.DefaultRetryConfiguration())
 	require.NoError(t, err)
-	sub, err := node.NewBlockSubscriptionConfiguration(node.NewPubSubBlockSubscriptionMethodConfiguration(), 0)
+	sub, err := node.NewSubscriptionConfiguration(node.NewPubSubBlockSubscriptionMethodConfiguration(), 0, false)
 	require.NoError(t, err)
-	n, err := node.NewSolanaNode(uuid.New(), node.Name("test-node"), conn, sub)
+	n, err := node.NewSolanaNode(uuid.New(), node.Name("test-node"), conn, sub, "", nil, nil, nil)
 	require.NoError(t, err)
 	return n
 }

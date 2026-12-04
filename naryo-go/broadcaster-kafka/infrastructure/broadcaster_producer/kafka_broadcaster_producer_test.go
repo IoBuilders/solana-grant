@@ -14,12 +14,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	corebroadcaster "gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/broadcaster/target"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/domain/event"
-	"gitlab.com/iobuilders/projects/eng/naryo-go/core/infrastructure/event_mapper"
+	corebroadcaster "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/broadcaster/target"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/infrastructure/event_mapper"
 
-	"gitlab.com/iobuilders/projects/eng/naryo-go/broadcaster-kafka/domain/broadcaster"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/broadcaster-kafka/domain/broadcaster"
 )
 
 func newTestBroadcaster(t *testing.T, destinations ...string) corebroadcaster.Broadcaster {
@@ -170,4 +170,50 @@ func TestKafkaBroadcasterProducer_Supports(t *testing.T) {
 	assert.True(t, p.Supports(broadcaster.TypeKafka))
 	assert.False(t, p.Supports(corebroadcaster.TypeHTTP))
 	mapper.AssertNotCalled(t, "Map", mock.Anything)
+}
+
+// closeCountingProducer wraps a sarama.SyncProducer, counting Close calls and returning closeErr.
+type closeCountingProducer struct {
+	sarama.SyncProducer
+	closes   int
+	closeErr error
+}
+
+func (p *closeCountingProducer) Close() error {
+	p.closes++
+	if p.closeErr != nil {
+		return p.closeErr
+	}
+	return p.SyncProducer.Close()
+}
+
+func TestKafkaBroadcasterProducer_Close_ClosesProducer(t *testing.T) {
+	inner := &closeCountingProducer{SyncProducer: mocks.NewSyncProducer(t, nil)}
+
+	require.NoError(t, newTestProducer(inner, new(eventmapper.EventToJsonMapperMock)).Close(context.Background()))
+
+	assert.Equal(t, 1, inner.closes)
+}
+
+func TestKafkaBroadcasterProducer_Close_SecondCallIsNoOp(t *testing.T) {
+	inner := &closeCountingProducer{SyncProducer: mocks.NewSyncProducer(t, nil)}
+	p := newTestProducer(inner, new(eventmapper.EventToJsonMapperMock))
+
+	require.NoError(t, p.Close(context.Background()))
+	require.NoError(t, p.Close(context.Background()))
+
+	assert.Equal(t, 1, inner.closes)
+}
+
+func TestKafkaBroadcasterProducer_Close_ReturnsWrappedError(t *testing.T) {
+	closeErr := errors.New("boom")
+	inner := &closeCountingProducer{SyncProducer: mocks.NewSyncProducer(t, nil), closeErr: closeErr}
+	p := newTestProducer(inner, new(eventmapper.EventToJsonMapperMock))
+
+	err := p.Close(context.Background())
+
+	assert.ErrorIs(t, err, closeErr)
+	assert.ErrorContains(t, err, "closing kafka producer")
+	assert.NoError(t, p.Close(context.Background()), "a failed close is not retried")
+	assert.Equal(t, 1, inner.closes)
 }

@@ -4,14 +4,12 @@ package feature
 type Type string
 
 const (
-	TypeEvent       Type = "EVENT"
-	TypeFilterSync  Type = "FILTER_SYNC"
-	TypeLatestBlock Type = "LATEST_BLOCK"
+	TypeEvent Type = "EVENT"
 )
 
 func (t Type) IsValid() bool {
 	switch t {
-	case TypeEvent, TypeFilterSync, TypeLatestBlock:
+	case TypeEvent:
 		return true
 	}
 	return false

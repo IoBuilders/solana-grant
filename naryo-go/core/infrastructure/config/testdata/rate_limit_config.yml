@@ -1,0 +1,42 @@
+naryo:
+  nodes:
+    - id: "00000000-0000-0000-0000-000000000010"
+      name: "rate-limited-grpc-node"
+      type: "SOLANA"
+      connection:
+        type: "HTTP"
+        endpoint:
+          url: "http://localhost:10000"
+        retry:
+          initialDelay: 1s
+          maxDelay: 30s
+          multiplier: 2.0
+      subscription:
+        method: "GRPC"
+        token: "secret-token"
+        bufferSize: 100
+      backfillRpc:
+        connection:
+          type: "HTTP"
+          endpoint:
+            url: "http://localhost:8899"
+          retry:
+            initialDelay: 1s
+            maxDelay: 30s
+            multiplier: 2.0
+          rateLimit:
+            retryAfterHeader: ${TEST_RPC_RETRY_AFTER_HEADER:}
+            retryAfterHeaderFormat: ${TEST_RPC_RETRY_AFTER_FORMAT:seconds}
+            retryAfterMultiplier: ${TEST_RPC_RETRY_AFTER_MULTIPLIER:0}
+            buckets:
+              - name: "BLOCKS"
+                requestsPerMinute: ${TEST_RPC_BLOCKS_RPM:60}
+                methods:
+                  - "getBlock"
+                  - "getBlocks"
+              - name: "DEFAULT"
+                requestsPerMinute: ${TEST_RPC_RPM:0}
+                matchAll: true
+        subscription:
+          method: "POLL"
+          interval: 2s
