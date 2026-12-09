@@ -17,7 +17,8 @@ naryo:
       # with: UNCONFIRMED | CONFIRMED | FINALIZED (default CONFIRMED).
       # UNCONFIRMED here because the local surfpool's gRPC streams nothing at
       # CONFIRMED or FINALIZED. Against a real provider use CONFIRMED: an
-      # UNCONFIRMED (processed) transaction can still be forked away.
+      # UNCONFIRMED (processed) transaction can still be forked away. A
+      # CONFIRMED or FINALIZED GRPC node also needs the backfillRpc below.
       commitment: "${SOLANA_NODE_COMMITMENT:UNCONFIRMED}"
       connection:
         type: "HTTP"
@@ -47,12 +48,13 @@ naryo:
         # Optional: how often the stream records the slot it has reached
         # (unset: 30s), so a restart resumes close to it.
         checkpointInterval: 30s
-      # Optional, GRPC only: the JSON-RPC endpoint slots are read from when
-      # they're too old for the gRPC server to replay. Only useful with a
-      # provider that has a replay window (e.g. Helius LaserStream; the local
-      # surfpool has none), and rejected with commitment UNCONFIRMED (use
-      # CONFIRMED or FINALIZED). Under docker-compose.yml the local RPC endpoint
-      # is http://surfpool:8899, not localhost. See
+      # GRPC only: the JSON-RPC endpoint slots are read from when they're too
+      # old for the gRPC server to replay. Required with commitment CONFIRMED
+      # or FINALIZED, and rejected with UNCONFIRMED, which is why it's
+      # commented out here: uncomment it when you switch the commitment. Only
+      # useful with a provider that has a replay window (e.g. Helius
+      # LaserStream; the local surfpool has none). Under docker-compose.yml the
+      # local RPC endpoint is http://surfpool:8899, not localhost. See
       # interactor-helius-sdk/configuration.md.
       # backfillRpc:
       #   connection:

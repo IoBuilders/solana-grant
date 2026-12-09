@@ -13,7 +13,8 @@ import (
 // Node is the aggregate root describing a blockchain node naryo ingests
 // events from: its identity, the connection to reach it, the strategy used
 // to subscribe to new blocks and the commitment level the chain is read at.
-// A GRPC node may also have a BackfillRpc; it is nil when not configured.
+// A CONFIRMED or FINALIZED GRPC node also has a BackfillRpc; it is nil on
+// every other node.
 type Node struct {
 	ID           uuid.UUID
 	Name         Name
@@ -27,7 +28,8 @@ type Node struct {
 }
 
 // NewSolanaNode builds a Solana Node. An empty commitment defaults to
-// common.CommitmentConfirmed, and a nil backfillRpc means none is configured.
+// common.CommitmentConfirmed, and a nil backfillRpc means none is configured,
+// which is only valid on a non-GRPC or UNCONFIRMED node.
 // The remaining node types (EVM, HEDERA) will get their own constructors when
 // supported.
 func NewSolanaNode(id uuid.UUID, name Name, connection common.Connection, subscription SubscriptionConfiguration, commitment common.Commitment, backfillRpc *BackfillRpc, eventStore *EventStore, janitor *Janitor) (*Node, error) {
@@ -99,18 +101,22 @@ func (n *Node) validatePollCommitment() error {
 }
 
 // validateBackfillRpc only allows a BackfillRpc on GRPC nodes: it recovers the
-// slots a gRPC stream can no longer replay. It reads blocks at the node's
-// commitment, and Solana's getBlock doesn't support a commitment below
-// confirmed, so an UNCONFIRMED node can't have one.
+// slots a gRPC stream can no longer replay, so a CONFIRMED or FINALIZED GRPC
+// node requires one. It reads blocks at the node's commitment, and Solana's
+// getBlock doesn't support a commitment below confirmed, so an UNCONFIRMED
+// node can't have one.
 func (n *Node) validateBackfillRpc() error {
-	if n.BackfillRpc == nil {
+	if n.Subscription.MethodConfiguration.Method() != SubscriptionMethodGrpc {
+		if n.BackfillRpc != nil {
+			return domainerrors.NewInvalidFieldError("BackfillRpc", "Node", "only supported for GRPC subscriptions")
+		}
 		return nil
 	}
-	if n.Subscription.MethodConfiguration.Method() != SubscriptionMethodGrpc {
-		return domainerrors.NewInvalidFieldError("BackfillRpc", "Node", "only supported for GRPC subscriptions")
-	}
-	if n.Commitment == common.CommitmentUnconfirmed {
+	if n.BackfillRpc != nil && n.Commitment == common.CommitmentUnconfirmed {
 		return domainerrors.NewInvalidFieldError("BackfillRpc", "Node", "not supported with UNCONFIRMED commitment, as getBlock needs at least CONFIRMED")
+	}
+	if n.BackfillRpc == nil && n.Commitment != common.CommitmentUnconfirmed {
+		return domainerrors.NewEmptyFieldError("BackfillRpc", "Node")
 	}
 	return nil
 }

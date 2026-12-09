@@ -34,7 +34,18 @@ func grpcNodeWithCheckpointInterval(t *testing.T, interval time.Duration) *node.
 	require.NoError(t, err)
 	subscription, err := node.NewSubscriptionConfiguration(grpc, 0, false)
 	require.NoError(t, err)
-	n, err := node.NewSolanaNode(uuid.New(), "node-a", connection, subscription, common.CommitmentConfirmed, nil, nil, nil)
+	// A CONFIRMED GRPC node requires a backfill RPC.
+	rpcEndpoint, err := common.NewConnectionEndpointFromURL("http://localhost:8899")
+	require.NoError(t, err)
+	rpcConnection, err := common.NewHttpConnection(rpcEndpoint, common.DefaultRetryConfiguration(), nil)
+	require.NoError(t, err)
+	poll, err := node.NewPollBlockSubscriptionMethodConfiguration(time.Millisecond, 0)
+	require.NoError(t, err)
+	rpcSubscription, err := node.NewSubscriptionConfiguration(poll, 0, false)
+	require.NoError(t, err)
+	backfillRpc, err := node.NewBackfillRpc(rpcConnection, rpcSubscription)
+	require.NoError(t, err)
+	n, err := node.NewSolanaNode(uuid.New(), "node-a", connection, subscription, common.CommitmentConfirmed, &backfillRpc, nil, nil)
 	require.NoError(t, err)
 	return n
 }
