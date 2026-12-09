@@ -537,8 +537,16 @@ func (f *fakeTransactionInteractorFactory) New(n *node.Node) (interactor.Transac
 var _ interactor.Factory[interactor.TransactionInteractor] = (*fakeTransactionInteractorFactory)(nil)
 
 // newGrpcSolanaNode builds a fully valid Solana node configured for the GRPC
-// subscription method over an HTTP connection.
+// subscription method over an HTTP connection, with the backfill RPC a
+// CONFIRMED GRPC node requires.
 func newGrpcSolanaNode(t *testing.T) *node.Node {
+	t.Helper()
+	return newGrpcSolanaNodeWithBackfillRpc(t, "https://backfill.example.com")
+}
+
+// newGrpcSolanaNodeWithBackfillRpc builds a GRPC node like newGrpcSolanaNode,
+// with a backfill RPC at backfillURL.
+func newGrpcSolanaNodeWithBackfillRpc(t *testing.T, backfillURL string) *node.Node {
 	t.Helper()
 	name, err := node.NewName("solana-grpc")
 	require.NoError(t, err)
@@ -550,7 +558,17 @@ func newGrpcSolanaNode(t *testing.T) *node.Node {
 	require.NoError(t, err)
 	subscriptionConfig, err := node.NewSubscriptionConfiguration(method, 0, false)
 	require.NoError(t, err)
-	n, err := node.NewSolanaNode(uuid.New(), name, connection, subscriptionConfig, "", nil, nil, nil)
+	backfillEndpoint, err := common.NewConnectionEndpointFromURL(backfillURL)
+	require.NoError(t, err)
+	backfillConnection, err := common.NewHttpConnection(backfillEndpoint, common.DefaultRetryConfiguration(), nil)
+	require.NoError(t, err)
+	poll, err := node.NewPollBlockSubscriptionMethodConfiguration(time.Second, 0)
+	require.NoError(t, err)
+	backfillSubscription, err := node.NewSubscriptionConfiguration(poll, 0, false)
+	require.NoError(t, err)
+	backfillRpc, err := node.NewBackfillRpc(backfillConnection, backfillSubscription)
+	require.NoError(t, err)
+	n, err := node.NewSolanaNode(uuid.New(), name, connection, subscriptionConfig, "", &backfillRpc, nil, nil)
 	require.NoError(t, err)
 	return n
 }
@@ -1108,26 +1126,6 @@ func TestDefaultNodeInitializer_Initialize_SolanaGrpcNode_SubscribedTransactionI
 	assert.Equal(t, "sig", transactionEvents[0].Signature())
 	assert.Equal(t, uint64(7), transactionEvents[0].Slot())
 	assert.Equal(t, n.ID, transactionEvents[0].NodeID())
-}
-
-// newGrpcSolanaNodeWithBackfillRpc builds a GRPC node like newGrpcSolanaNode,
-// with a backfill RPC at backfillURL.
-func newGrpcSolanaNodeWithBackfillRpc(t *testing.T, backfillURL string) *node.Node {
-	t.Helper()
-	grpcNode := newGrpcSolanaNode(t)
-	endpoint, err := common.NewConnectionEndpointFromURL(backfillURL)
-	require.NoError(t, err)
-	connection, err := common.NewHttpConnection(endpoint, common.DefaultRetryConfiguration(), nil)
-	require.NoError(t, err)
-	poll, err := node.NewPollBlockSubscriptionMethodConfiguration(time.Second, 0)
-	require.NoError(t, err)
-	subscriptionConfig, err := node.NewSubscriptionConfiguration(poll, 0, false)
-	require.NoError(t, err)
-	backfillRpc, err := node.NewBackfillRpc(connection, subscriptionConfig)
-	require.NoError(t, err)
-	n, err := node.NewSolanaNode(grpcNode.ID, grpcNode.Name, grpcNode.Connection, grpcNode.Subscription, "", &backfillRpc, nil, nil)
-	require.NoError(t, err)
-	return n
 }
 
 func TestDefaultNodeInitializer_Initialize_SolanaGrpcNodeWithBackfillRpc_ReadsBackfilledSlotsFromBackfillRpc(t *testing.T) {

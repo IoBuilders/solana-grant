@@ -50,6 +50,7 @@ func validHttpGrpcNode() NodeProperties {
 		Token:      "secret-token",
 		BufferSize: 100,
 	}
+	n.BackfillRpc = validBackfillRpc()
 	return n
 }
 
@@ -244,6 +245,7 @@ func TestNodeProperties_Map_CommitmentPresent(t *testing.T) {
 func TestNodeProperties_Map_CommitmentNormalized(t *testing.T) {
 	n := validHttpGrpcNode()
 	n.Commitment = " unconfirmed "
+	n.BackfillRpc = nil
 
 	result, err := n.Map()
 
@@ -262,6 +264,8 @@ func TestNodeProperties_Map_UnconfirmedPollNode_ReturnsValidationError(t *testin
 
 func TestNodeProperties_Map_HttpConnection_GrpcSubscription_Success(t *testing.T) {
 	n := validHttpGrpcNode()
+	n.Commitment = "UNCONFIRMED"
+	n.BackfillRpc = nil
 
 	result, err := n.Map()
 
@@ -357,13 +361,38 @@ func TestNodeProperties_Map_GrpcSubscription_WithBackfillRpc_Success(t *testing.
 	assert.Equal(t, common.CommitmentFinalized, result.Commitment, "the node keeps its own commitment")
 }
 
-func TestNodeProperties_Map_BackfillRpcAbsent_IsNil(t *testing.T) {
+func TestNodeProperties_Map_BackfillRpcAbsent_Rejected(t *testing.T) {
+	for _, commitment := range []string{"", "CONFIRMED", "FINALIZED"} {
+		n := validHttpGrpcNode()
+		n.Commitment = commitment
+		n.BackfillRpc = nil
+
+		_, err := n.Map()
+
+		assert.ErrorIs(t, err, domainerrors.ErrValidation, "commitment %q", commitment)
+		assert.ErrorContains(t, err, "BackfillRpc", "commitment %q", commitment)
+	}
+}
+
+func TestNodeProperties_Map_BackfillRpcAbsent_OnUnconfirmedGrpcNode_IsNil(t *testing.T) {
 	n := validHttpGrpcNode()
+	n.Commitment = "UNCONFIRMED"
+	n.BackfillRpc = nil
 
 	result, err := n.Map()
 
 	require.NoError(t, err)
 	assert.Nil(t, result.BackfillRpc)
+}
+
+func TestNodeProperties_Map_BackfillRpc_OnUnconfirmedGrpcNode_Rejected(t *testing.T) {
+	n := validHttpGrpcNode()
+	n.Commitment = "UNCONFIRMED"
+
+	_, err := n.Map()
+
+	assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	assert.ErrorContains(t, err, "UNCONFIRMED")
 }
 
 func TestNodeProperties_Map_BackfillRpc_OnPollNode_Rejected(t *testing.T) {

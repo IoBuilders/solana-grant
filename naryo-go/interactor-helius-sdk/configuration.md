@@ -68,9 +68,9 @@ The node's `commitment` sets the commitment level requested on the stream:
 
 ### Backfill RPC
 
-A `GRPC` node can declare an optional `backfillRpc`: the JSON-RPC endpoint naryo-go reads slots from
-when they're too old for the gRPC server to replay (see [Gap recovery](#gap-recovery)). It's only
-used with a gRPC server that has a replay window:
+A `GRPC` node with `commitment` `CONFIRMED` (the default) or `FINALIZED` must declare a `backfillRpc`:
+the JSON-RPC endpoint naryo-go reads slots from when they're too old for the gRPC server to replay
+(see [Gap recovery](#gap-recovery)). It's only used with a gRPC server that has a replay window:
 
 ```yaml
       backfillRpc:
@@ -98,9 +98,14 @@ used with a gRPC server that has a replay window:
 | `backfillRpc.subscription.maxSlotRange` | `uint64` | no       | Widest slot range listed per `getBlocks` call. `1`–`500000`, default `500000`.         |
 
 `backfillRpc` has no `commitment`: it reads at the node's commitment. It's only accepted on a `GRPC`
-node whose `commitment` is `CONFIRMED` or `FINALIZED`: Solana's `getBlock` doesn't support a
-commitment below `confirmed`, so a node with `commitment: UNCONFIRMED` and a `backfillRpc` is rejected
-when the configuration loads. Errors in it are reported with a `backfillRpc:` prefix.
+node, and the configuration fails to load when:
+
+- a `POLL` or `PUBSUB` node declares one;
+- a `GRPC` node with `commitment` `CONFIRMED` or `FINALIZED` doesn't declare one;
+- a `GRPC` node with `commitment: UNCONFIRMED` declares one: Solana's `getBlock` doesn't support a
+  commitment below `confirmed`, so an `UNCONFIRMED` node must leave it out.
+
+Errors in it are reported with a `backfillRpc:` prefix.
 
 ## 2. What the subscription receives
 
@@ -160,7 +165,7 @@ gRPC server can still replay (F), and picks one of these paths:
 | L is inside the replay window                   | The stream replays from L. L itself is replayed because it may have been only partly processed.                                                                            |
 | L is just before the window (L = F - 1)         | The stream replays from F. Nothing is missing.                                                                                                                             |
 | L is before the window, with a `backfillRpc`    | Slots L to F-1 are read over RPC, one block at a time, then the check runs again, since the window keeps moving. Once L is inside the window, the stream replays as above. |
-| L is before the window, without a `backfillRpc` | The stream replays from F. Slots L+1 to F-1 are lost, and a warning with the range is logged.                                                                              |
+| L is before the window, without a `backfillRpc` (only an `UNCONFIRMED` node) | The stream replays from F. Slots L+1 to F-1 are lost, and a warning with the range is logged.                                                                              |
 | The server reports no replay window¹            | The stream starts at the current tip, and a warning is logged. Slots after L are not recovered, even with a `backfillRpc`.                                                 |
 
 ¹ Also when it reports an empty one: Yellowstone reports `18446744073709551615` (`u64::MAX`) as the

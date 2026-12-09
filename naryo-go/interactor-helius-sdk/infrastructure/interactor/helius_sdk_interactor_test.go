@@ -214,9 +214,29 @@ func newGrpcNodeWithMaxAccounts(t *testing.T, endpoint, token string, commitment
 	require.NoError(t, err)
 	name, err := node.NewName("node-a")
 	require.NoError(t, err)
-	n, err := node.NewSolanaNode(uuid.New(), name, connection, subscription, commitment, nil, nil, nil)
+	n, err := node.NewSolanaNode(uuid.New(), name, connection, subscription, commitment, newBackfillRpcFor(t, commitment), nil, nil)
 	require.NoError(t, err)
 	return n
+}
+
+// newBackfillRpcFor returns the backfill RPC a GRPC node at commitment needs:
+// one is required unless the commitment is UNCONFIRMED, where it's rejected.
+func newBackfillRpcFor(t *testing.T, commitment common.Commitment) *node.BackfillRpc {
+	t.Helper()
+	if commitment == common.CommitmentUnconfirmed {
+		return nil
+	}
+	endpoint, err := common.NewConnectionEndpointFromURL("http://127.0.0.1:8899")
+	require.NoError(t, err)
+	connection, err := common.NewHttpConnection(endpoint, common.DefaultRetryConfiguration(), nil)
+	require.NoError(t, err)
+	poll, err := node.NewPollBlockSubscriptionMethodConfiguration(time.Second, 0)
+	require.NoError(t, err)
+	subscription, err := node.NewSubscriptionConfiguration(poll, 0, false)
+	require.NoError(t, err)
+	backfillRpc, err := node.NewBackfillRpc(connection, subscription)
+	require.NoError(t, err)
+	return &backfillRpc
 }
 
 // newTestHeliusSdk builds a HeliusSdk for a GRPC node (see newGrpcNode).

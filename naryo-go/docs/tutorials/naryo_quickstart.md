@@ -348,11 +348,12 @@ The local surfpool has no gRPC replay window and sends no slot updates, so naryo
 the slot its stream has reached. After a restart it starts streaming again at the current tip
 (transactions sent while it was down aren't recovered), and `/health/status` reports the node's
 subscription as `DOWN` (`latest block/slot does not exist`). A provider with a replay window and
-slot updates, such as Helius LaserStream, lets naryo-go resume from where it stopped, and an
-optional `backfillRpc` recovers older slots over JSON-RPC (it needs `commitment: CONFIRMED` or
-`FINALIZED`). To use one, set the node's endpoint URL and token (`SOLANA_GRPC_URL`,
-`SOLANA_GRPC_TOKEN`) to your provider's and its `commitment` to `CONFIRMED`; the watched program
-must also be deployed on that provider's network. See
+slot updates, such as Helius LaserStream, lets naryo-go resume from where it stopped, and a
+`backfillRpc` recovers older slots over JSON-RPC. To use one, set the node's endpoint URL and token
+(`SOLANA_GRPC_URL`, `SOLANA_GRPC_TOKEN`) to your provider's and its `commitment` to `CONFIRMED`, and
+uncomment the node's `backfillRpc` (pointing `SOLANA_RPC_URL` at the provider's JSON-RPC endpoint):
+a `CONFIRMED` or `FINALIZED` `GRPC` node fails to load without one. The watched program must also
+be deployed on that provider's network. See
 [Configuring `interactor-helius-sdk`](../../interactor-helius-sdk/configuration.md) for gap
 recovery and `backfillRpc`.
 

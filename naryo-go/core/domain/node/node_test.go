@@ -251,12 +251,25 @@ func TestNode_NewSolanaNode(t *testing.T) {
 		assert.Equal(t, &backfillRpc, n.BackfillRpc)
 	})
 
+	// A CONFIRMED (the default) or FINALIZED GRPC node needs a BackfillRpc to
+	// recover the slots its stream can no longer replay.
 	t.Run("GrpcNodeWithoutBackfillRpc", func(t *testing.T) {
 		name, _, _ := newValidNodeArgs(t)
+		for _, c := range []common.Commitment{"", common.CommitmentConfirmed, common.CommitmentFinalized} {
+			_, err := NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), c, nil, nil, nil)
+			assert.ErrorIs(t, err, domainerrors.ErrValidation, c.String())
+			assert.ErrorContains(t, err, "Field BackfillRpc of Node cannot be empty", c.String())
+		}
+	})
 
-		n, err := NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), "", nil, nil, nil)
-		assert.NoError(t, err)
-		assert.Nil(t, n.BackfillRpc)
+	t.Run("FinalizedGrpcNodeWithBackfillRpc", func(t *testing.T) {
+		name, _, _ := newValidNodeArgs(t)
+		backfillRpc, err := NewBackfillRpc(newHTTPConnection(t), newPollSubscription(t))
+		require.NoError(t, err)
+
+		n, err := NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), common.CommitmentFinalized, &backfillRpc, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, &backfillRpc, n.BackfillRpc)
 	})
 
 	t.Run("BackfillRpcOnUnconfirmedGrpcNode", func(t *testing.T) {
@@ -272,8 +285,9 @@ func TestNode_NewSolanaNode(t *testing.T) {
 	t.Run("UnconfirmedGrpcNodeWithoutBackfillRpc", func(t *testing.T) {
 		name, _, _ := newValidNodeArgs(t)
 
-		_, err := NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), common.CommitmentUnconfirmed, nil, nil, nil)
-		assert.NoError(t, err)
+		n, err := NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), common.CommitmentUnconfirmed, nil, nil, nil)
+		require.NoError(t, err)
+		assert.Nil(t, n.BackfillRpc)
 	})
 
 	t.Run("UnconfirmedPollNode", func(t *testing.T) {
@@ -299,6 +313,17 @@ func TestNode_NewSolanaNode(t *testing.T) {
 
 		_, err = NewSolanaNode(uuid.New(), name, newHTTPConnection(t), newPollSubscription(t), "", &backfillRpc, nil, nil)
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+		assert.ErrorContains(t, err, "only supported for GRPC subscriptions")
+	})
+
+	t.Run("BackfillRpcOnPubSubNode", func(t *testing.T) {
+		name, connection, subscription := newValidNodeArgs(t)
+		backfillRpc, err := NewBackfillRpc(newHTTPConnection(t), newPollSubscription(t))
+		require.NoError(t, err)
+
+		_, err = NewSolanaNode(uuid.New(), name, connection, subscription, "", &backfillRpc, nil, nil)
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+		assert.ErrorContains(t, err, "only supported for GRPC subscriptions")
 	})
 
 	// An asynchronous node hands its events to the relay, which needs the
