@@ -12,6 +12,7 @@ import (
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/logging"
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/db"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/interactor"
 	appstore "gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/store"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
@@ -34,6 +35,12 @@ import (
 // being processed only takes effect from the next block: events it would
 // match within the same block are not captured.
 //
+// The filters cache is evicted only once the saved filters are visible: after
+// the commit of the transaction ctx carries, or right away when it carries
+// none. Evicting before the commit would let a reload, which reads outside
+// that transaction (for instance the broadcaster's, for this same event),
+// cache the filter list without the new filters for good.
+//
 // When the node's interactor is a TransactionInteractor (gRPC nodes), the
 // subscription is then updated with the addresses of all the node's filters,
 // unless the built filters add none. New addresses are only watched from
@@ -45,6 +52,7 @@ type DynamicFilterPermanentTrigger[C event.ContractEvent] struct {
 	filterConfigManager configurationmanager.FilterConfigurationManager
 	interactor          interactor.Interactor
 	cache               cache.Cache
+	transactionManager  db.TransactionManager
 }
 
 func NewDynamicFilterPermanentTrigger[C event.ContractEvent](
@@ -52,12 +60,14 @@ func NewDynamicFilterPermanentTrigger[C event.ContractEvent](
 	filterConfigManager configurationmanager.FilterConfigurationManager,
 	nodeInteractor interactor.Interactor,
 	cache cache.Cache,
+	transactionManager db.TransactionManager,
 ) *DynamicFilterPermanentTrigger[C] {
 	return &DynamicFilterPermanentTrigger[C]{
 		filterStore:         filterStore,
 		filterConfigManager: filterConfigManager,
 		interactor:          nodeInteractor,
 		cache:               cache,
+		transactionManager:  transactionManager,
 	}
 }
 
@@ -93,8 +103,8 @@ func (t *DynamicFilterPermanentTrigger[C]) Process(ctx context.Context, e event.
 	if err := t.filterStore.SaveAll(ctx, built); err != nil {
 		return fmt.Errorf("dynamic filter trigger: failed to save dynamic filters of filter %s: %w", parent.ID(), err)
 	}
-	if err := cache.Evict(ctx, t.cache, func() error { return nil }, configurationmanager.CacheKey); err != nil {
-		return fmt.Errorf("dynamic filter trigger: failed to evict filters cache: %w", err)
+	if err := t.evictFiltersCacheAfterCommit(ctx); err != nil {
+		return err
 	}
 	if err := t.updateSubscription(ctx, nodeAddresses, built); err != nil {
 		if errors.Is(err, interactor.ErrNoActiveSubscription) {
@@ -106,6 +116,25 @@ func (t *DynamicFilterPermanentTrigger[C]) Process(ctx context.Context, e event.
 			contractEvent.NodeID(), err,
 		)
 	}
+	return nil
+}
+
+func (t *DynamicFilterPermanentTrigger[C]) evictFiltersCacheAfterCommit(ctx context.Context) error {
+	evict := func() error {
+		return cache.Evict(ctx, t.cache, func() error { return nil }, configurationmanager.CacheKey)
+	}
+	tx := t.transactionManager.TransactionValue(ctx)
+	if tx == nil {
+		if err := evict(); err != nil {
+			return fmt.Errorf("dynamic filter trigger: failed to evict filters cache: %w", err)
+		}
+		return nil
+	}
+	tx.AfterCommit(func() {
+		if err := evict(); err != nil {
+			logging.ErrorWithCtx(ctx, "dynamic filter trigger: failed to evict filters cache after commit", "error", err)
+		}
+	})
 	return nil
 }
 

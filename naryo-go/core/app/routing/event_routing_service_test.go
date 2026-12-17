@@ -52,6 +52,7 @@ type stubSpecification struct {
 
 func (stubSpecification) Strategy() filter.Strategy          { return filter.Strategy("STUB") }
 func (stubSpecification) EventName() string                  { return "stub-event" }
+func (stubSpecification) SupportsGlobalScope() bool          { return true }
 func (s stubSpecification) Matches(event.ContractEvent) bool { return s.matches }
 func (stubSpecification) Addresses() []string {
 	return nil

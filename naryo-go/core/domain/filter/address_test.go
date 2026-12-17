@@ -15,6 +15,7 @@ import (
 const (
 	mintAddress    = "So11111111111111111111111111111111111111112"
 	programAddress = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+	evmAddress     = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 )
 
 func intPtr(i int) *int {
@@ -22,18 +23,21 @@ func intPtr(i int) *int {
 }
 
 // addressParameters returns a PUBLIC_KEY at position 0, a STRING at
-// position 1, a BOOL at position 2 and a blank STRING at position 3.
+// position 1, a BOOL at position 2, a blank STRING at position 3 and an EVM
+// ADDRESS at position 4.
 func addressParameters(t *testing.T) []parameter.ContractEventParameter {
 	t.Helper()
 	publicKey, err := parameter.NewSolanaPublicKeyParameter(0, mintAddress)
 	require.NoError(t, err)
-	str, err := parameter.NewSolanaStringParameter(1, programAddress)
+	str, err := parameter.NewStringParameter(1, programAddress)
 	require.NoError(t, err)
-	boolean, err := parameter.NewSolanaBoolParameter(2, true)
+	boolean, err := parameter.NewBoolParameter(2, true)
 	require.NoError(t, err)
-	blank, err := parameter.NewSolanaStringParameter(3, "  ")
+	blank, err := parameter.NewStringParameter(3, "  ")
 	require.NoError(t, err)
-	return []parameter.ContractEventParameter{publicKey, str, boolean, blank}
+	evm, err := parameter.NewEvmAddressParameter(4, evmAddress)
+	require.NoError(t, err)
+	return []parameter.ContractEventParameter{publicKey, str, boolean, blank, evm}
 }
 
 func TestResolveAddress(t *testing.T) {
@@ -49,6 +53,12 @@ func TestResolveAddress(t *testing.T) {
 		address, err := ResolveAddress(params, 1)
 		require.NoError(t, err)
 		assert.Equal(t, programAddress, address)
+	})
+
+	t.Run("EvmAddress", func(t *testing.T) {
+		address, err := ResolveAddress(params, 4)
+		require.NoError(t, err)
+		assert.Equal(t, evmAddress, address)
 	})
 
 	t.Run("NotAnAddressType", func(t *testing.T) {

@@ -40,7 +40,7 @@ naryo:
 | `subscription.checkpointInterval`   | duration | no       | How often the running stream records the slot it has reached as the node's latest slot. Unset or `0` uses `30s`; a negative value is rejected. See [Slot checkpoint](#slot-checkpoint).                                                             |
 | `commitment`                        | `string` | no       | `UNCONFIRMED`, `CONFIRMED` (default), or `FINALIZED`. See [Commitment](#commitment).                                                                                                                                                                |
 
-`subscription.interval`, `subscription.maxSlotRange` and `subscription.initialSlot` only apply to
+`subscription.interval`, `subscription.maxSlotRange` and `subscription.initialCursor` only apply to
 `POLL` nodes and are ignored for a `GRPC` node.
 
 ### Account limits
@@ -70,7 +70,26 @@ The node's `commitment` sets the commitment level requested on the stream:
 
 A `GRPC` node with `commitment` `CONFIRMED` (the default) or `FINALIZED` must declare a `backfillRpc`:
 the JSON-RPC endpoint naryo-go reads slots from when they're too old for the gRPC server to replay
-(see [Gap recovery](#gap-recovery)). It's only used with a gRPC server that has a replay window:
+(see [Gap recovery](#gap-recovery)).
+
+> **A replay window is required.** `backfillRpc` only covers the slots *before* the gRPC server's
+> replay window, so it's only used when the server has one. If the server reports no replay window,
+> naryo-go never calls the backfill: every subscription (on start, after a restart or a crash, and
+> on each resubscribe after a stream error) starts at the current tip, and every slot between the
+> last processed one and the tip is lost. A warning is logged each time. The server has no replay
+> window:
+>
+> - **Yellowstone gRPC with replay disabled.** Keeping a replay window is part of the plugin's
+>   configuration on the validator; without it, the server only streams from the tip.
+> - **Surfpool with the Yellowstone plugin**
+>   ([`docker/surfpool-yellowstone`](../docker/surfpool-yellowstone/Dockerfile), used by the
+>   [quickstart](../docs/tutorials/naryo_quickstart.md)). It never has one, so it's fine for local
+>   development but not for testing gap recovery.
+> - **Yellowstone right after it starts**, even with replay enabled. Until its window holds a slot,
+>   it reports `18446744073709551615` (`u64::MAX`) as its first available slot, which naryo-go
+>   treats as no window. A subscription made in that time starts at the tip.
+>
+> Helius LaserStream, and Yellowstone gRPC on a validator with replay enabled, have one.
 
 ```yaml
       backfillRpc:
@@ -172,7 +191,7 @@ gRPC server can still replay (F), and picks one of these paths:
 first available slot while its replay window is enabled but holds no slot yet, e.g. right after it
 starts.
 
-Recovery also needs a gRPC server with a **replay window**. Yellowstone gRPC on a real validator with
+Recovery requires a gRPC server with a **replay window** (see [Backfill RPC](#backfill-rpc)). Yellowstone gRPC on a real validator with
 replay enabled, and Helius LaserStream, have one. Surfpool with the Yellowstone plugin
 ([`docker/surfpool-yellowstone`](../docker/surfpool-yellowstone/Dockerfile), used by the
 [quickstart](../docs/tutorials/naryo_quickstart.md)) has none, so against it every subscription

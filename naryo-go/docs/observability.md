@@ -165,7 +165,7 @@ a consumer ends up `FAILED` for an event, either because it returned an error af
 [retries](concepts.md#retries) ran out or because it panicked. `failureType` is always `event` for
 now.
 
-Synchronous nodes don't record it because subscription use an infite retry policy.
+Synchronous nodes don't record it because their subscriber uses an infinite retry policy.
 
 ### `naryo.solana.subscription.last_slot_update.timestamp`
 

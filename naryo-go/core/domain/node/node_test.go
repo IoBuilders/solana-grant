@@ -113,6 +113,16 @@ func TestNode_NewSolanaNode(t *testing.T) {
 		assert.Equal(t, subscription, n.Subscription)
 	})
 
+	t.Run("InitialCursor", func(t *testing.T) {
+		name, connection, _ := newValidNodeArgs(t)
+		subscription, err := NewSubscriptionConfiguration(NewPubSubBlockSubscriptionMethodConfiguration(), 1234, false)
+		require.NoError(t, err)
+
+		n, err := NewSolanaNode(uuid.New(), name, connection, subscription, "", nil, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, uint64(1234), n.Subscription.InitialCursor)
+	})
+
 	t.Run("ValidWithHttpConnectionAndPollMethod", func(t *testing.T) {
 		name, _, _ := newValidNodeArgs(t)
 		connection, err := common.NewHttpConnection(newHTTPEndpoint(t), common.DefaultRetryConfiguration(), nil)
@@ -383,5 +393,65 @@ func TestNode_NewSolanaNode(t *testing.T) {
 		require.NoError(t, err)
 		assert.Same(t, eventStore, n.EventStore)
 		assert.Same(t, janitor, n.Janitor)
+	})
+}
+
+func TestNode_NewEvmNode(t *testing.T) {
+	t.Run("Valid", func(t *testing.T) {
+		id := uuid.New()
+		name, connection, subscription := newValidNodeArgs(t)
+
+		n, err := NewEvmNode(id, name, connection, subscription, "", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, id, n.ID)
+		assert.Equal(t, name, n.Name)
+		assert.Equal(t, TypeEvm, n.Type)
+		assert.Equal(t, connection, n.Connection)
+		assert.Equal(t, subscription, n.Subscription)
+		assert.Equal(t, common.CommitmentConfirmed, n.Commitment, "an empty commitment defaults to CONFIRMED")
+		assert.Nil(t, n.BackfillRpc)
+	})
+
+	// The UNCONFIRMED restriction on POLL nodes comes from Solana's
+	// getBlock/getBlocks, so it doesn't apply to EVM nodes.
+	t.Run("UnconfirmedPollNode", func(t *testing.T) {
+		name, _, _ := newValidNodeArgs(t)
+
+		n, err := NewEvmNode(uuid.New(), name, newHTTPConnection(t), newPollSubscription(t), common.CommitmentUnconfirmed, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, common.CommitmentUnconfirmed, n.Commitment)
+	})
+
+	// A GRPC subscription is a Solana transaction stream, whatever the
+	// commitment: the node is rejected for its subscription, not its BackfillRpc.
+	t.Run("GrpcSubscription", func(t *testing.T) {
+		name, _, _ := newValidNodeArgs(t)
+		for _, c := range []common.Commitment{common.CommitmentUnconfirmed, common.CommitmentConfirmed, common.CommitmentFinalized} {
+			_, err := NewEvmNode(uuid.New(), name, newHTTPConnection(t), newGrpcSubscription(t), c, nil, nil)
+			assert.ErrorIs(t, err, domainerrors.ErrValidation, c.String())
+			assert.ErrorContains(t, err, "GRPC subscription method is not supported for EVM nodes", c.String())
+		}
+	})
+
+	t.Run("NilID", func(t *testing.T) {
+		name, connection, subscription := newValidNodeArgs(t)
+
+		_, err := NewEvmNode(uuid.Nil, name, connection, subscription, "", nil, nil)
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("InvalidCommitment", func(t *testing.T) {
+		name, connection, subscription := newValidNodeArgs(t)
+
+		_, err := NewEvmNode(uuid.New(), name, connection, subscription, common.Commitment("BOGUS"), nil, nil)
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("AsyncNodeWithoutEventStore", func(t *testing.T) {
+		name, _, _ := newValidNodeArgs(t)
+
+		_, err := NewEvmNode(uuid.New(), name, newHTTPConnection(t), newAsyncPollSubscription(t), "", nil, newNodeJanitor(t))
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+		assert.ErrorContains(t, err, "Field EventStore of Node")
 	})
 }

@@ -2,10 +2,12 @@ package config
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/descriptor"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/evm"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
@@ -52,16 +54,19 @@ type FilterSpecificationProperties struct {
 // parent, the template and the addresses it resolved, and the parent's node),
 // and names addresses by the 0-based position of the contract event parameter
 // holding them instead of by value. The one exception is ContractAddress: an
-// EVENT template of CONTRACT scope sets it (a literal program address).
+// EVENT template of CONTRACT scope sets either it (a literal contract address)
+// or ContractAddressPosition (the position of the parameter holding the
+// contract address, read when a filter is built).
 type DynamicFilterProperties struct {
-	Name            string                               `mapstructure:"name"`
-	Type            string                               `mapstructure:"type"` // e.g., TRANSACTION, EVENT
-	Scope           string                               `mapstructure:"scope"`
-	ContractAddress *string                              `mapstructure:"contractAddress"`
-	IdentifierType  string                               `mapstructure:"identifierType"`
-	ValuePositions  []int                                `mapstructure:"valuePositions"`
-	Statuses        []string                             `mapstructure:"statuses"`
-	Specification   DynamicFilterSpecificationProperties `mapstructure:"specification"`
+	Name                    string                               `mapstructure:"name"`
+	Type                    string                               `mapstructure:"type"` // e.g., TRANSACTION, EVENT
+	Scope                   string                               `mapstructure:"scope"`
+	ContractAddress         *string                              `mapstructure:"contractAddress"`
+	ContractAddressPosition *int                                 `mapstructure:"contractAddressPosition"`
+	IdentifierType          string                               `mapstructure:"identifierType"`
+	ValuePositions          []int                                `mapstructure:"valuePositions"`
+	Statuses                []string                             `mapstructure:"statuses"`
+	Specification           DynamicFilterSpecificationProperties `mapstructure:"specification"`
 }
 
 // DynamicFilterSpecificationProperties names the specification's address by
@@ -148,7 +153,7 @@ func (dc *DynamicFilterProperties) toDomain() (filter.DynamicFilter, error) {
 			return nil, err
 		}
 		dynamicFilter, err := filter.NewDynamicEventFilter(
-			filter.Name(dc.Name), filter.Scope(dc.Scope), dc.ContractAddress, spec,
+			filter.Name(dc.Name), filter.Scope(dc.Scope), dc.ContractAddress, dc.ContractAddressPosition, spec,
 		)
 		if err != nil {
 			return nil, err
@@ -204,6 +209,25 @@ func (sp DynamicFilterSpecificationProperties) toDomain() (filter.DynamicSpecifi
 			return nil, err
 		}
 		return spec, nil
+	case evm.StrategySolidity.String():
+		if err := rejectSolidityUnsupported(map[string]bool{
+			"source":                   sp.Source != "",
+			"instruction":              sp.Instruction != "",
+			"mintAddressPosition":      sp.MintAddressPosition != nil,
+			"accountAddressPosition":   sp.AccountAddressPosition != nil,
+			"addressParameterPosition": sp.AddressParameterPosition != nil,
+		}); err != nil {
+			return nil, fmt.Errorf("%w: use the dynamic filter's contractAddressPosition", err)
+		}
+		eventName, parameters, err := parseSoliditySignature(sp.Signature)
+		if err != nil {
+			return nil, err
+		}
+		spec, err := evm.NewDynamicSoliditySpecification(eventName, parameters)
+		if err != nil {
+			return nil, err
+		}
+		return spec, nil
 	default:
 		return nil, fmt.Errorf("unsupported dynamic filter strategy: %s", sp.Strategy)
 	}
@@ -235,9 +259,46 @@ func (sp FilterSpecificationProperties) toDomain() (filter.Specification, error)
 			return nil, err
 		}
 		return spec, nil
+	case evm.StrategySolidity.String():
+		if err := rejectSolidityUnsupported(map[string]bool{
+			"source":                   sp.Source != "",
+			"instruction":              sp.Instruction != "",
+			"mintAddress":              sp.MintAddress != nil,
+			"accountAddress":           sp.AccountAddress != nil,
+			"addressParameterPosition": sp.AddressParameterPosition != nil,
+		}); err != nil {
+			return nil, fmt.Errorf("%w: use the filter's contractAddress", err)
+		}
+		eventName, parameters, err := parseSoliditySignature(sp.Signature)
+		if err != nil {
+			return nil, err
+		}
+		spec, err := evm.NewSoliditySpecification(eventName, parameters)
+		if err != nil {
+			return nil, err
+		}
+		return spec, nil
 	default:
 		return nil, nil
 	}
+}
+
+// rejectSolidityUnsupported reports the first, in name order, of the
+// specification properties set in setByName: a SOLIDITY specification is
+// described by its signature alone, so a Solana-only property set on it is a
+// mistake to reject rather than silently drop.
+func rejectSolidityUnsupported(setByName map[string]bool) error {
+	names := make([]string, 0, len(setByName))
+	for name, set := range setByName {
+		if set {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return fmt.Errorf("%s is not supported for %s specifications", names[0], evm.StrategySolidity)
 }
 
 var _ descriptor.Filter = (*FilterProperties)(nil)

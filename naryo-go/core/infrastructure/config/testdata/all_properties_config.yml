@@ -24,7 +24,7 @@ naryo:
           multiplier: 2.0
       subscription:
         method: "PUBSUB"
-        initialSlot: 100
+        initialCursor: 100
         interval: 1s
     - id: "00000000-0000-0000-0000-000000000006"
       name: "solana-grpc-node"
@@ -78,7 +78,8 @@ naryo:
       name: "factory-filter"
       nodeId: "00000000-0000-0000-0000-000000000001"
       type: "EVENT"
-      scope: "GLOBAL"
+      scope: "CONTRACT"
+      contractAddress: "BgVv7zYbf3L4ECwaeNoNqD6unKWvQtgTwRJ2Dma7iSHQ"
       specification:
         strategy: "ANCHOR"
         source: "EMIT_CPI"
@@ -95,7 +96,8 @@ naryo:
             accountAddressPosition: 0
         - type: "EVENT"
           name: "spl-mint-filter"
-          scope: "GLOBAL"
+          scope: "CONTRACT"
+          contractAddress: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
           specification:
             strategy: "SPL_NATIVE"
             instruction: "mintTo"

@@ -28,7 +28,7 @@ func (c *SolanaStartSlotCalculator) LatestSlot(ctx context.Context) (uint64, err
 	return slot, err
 }
 
-// GetStartSlot returns the first slot to process: the network's current slot or initial slot
+// GetStartSlot returns the first slot to process: the network's current slot or initial cursor
 // when there is no last processed slot. Both GRPC and RPC subscriptions start at the persisted slot
 // so partial processed slots are reprocessed with idempotency check in dispatcher.
 func (c *SolanaStartSlotCalculator) GetStartSlot(ctx context.Context) (uint64, error) {
@@ -37,10 +37,10 @@ func (c *SolanaStartSlotCalculator) GetStartSlot(ctx context.Context) (uint64, e
 		return 0, err
 	}
 	if latestSlot == 0 {
-		if c.n.Subscription.InitialSlot == 0 {
-			return c.blockInteractor.GetSlot(ctx) // Latest slot in solana network
+		if c.n.Subscription.InitialCursor == 0 {
+			return c.blockInteractor.GetCurrentBlockNumber(ctx) // Latest slot in solana network
 		}
-		return c.n.Subscription.InitialSlot, nil
+		return c.n.Subscription.InitialCursor, nil
 	}
 	return latestSlot, nil
 }

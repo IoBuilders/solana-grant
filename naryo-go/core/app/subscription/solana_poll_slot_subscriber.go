@@ -121,7 +121,7 @@ func (s *SolanaPollSlotSubscriber) handleSlots(ctx context.Context) error {
 					}
 				}
 				// Check if slot is available, if not, wait polling time
-				currentSlot, err := s.blockInteractor.GetSlot(ctx)
+				currentSlot, err := s.blockInteractor.GetCurrentBlockNumber(ctx)
 				if err != nil {
 					return nil, err
 				}

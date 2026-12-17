@@ -125,11 +125,11 @@ func TestNodeProperties_Map_UnsupportedConnectionType(t *testing.T) {
 
 func TestNodeProperties_Map_UnsupportedNodeType(t *testing.T) {
 	n := validWsPollNode()
-	n.Type = "EVM"
+	n.Type = "HEDERA"
 
 	_, err := n.Map()
 
-	assert.ErrorContains(t, err, "unsupported node type: EVM")
+	assert.ErrorContains(t, err, "unsupported node type: HEDERA")
 }
 
 func TestNodeProperties_Map_PubSubOverHTTP_Rejected(t *testing.T) {
@@ -195,6 +195,66 @@ func TestNodeProperties_Map_WsConnection_PollSubscription_Success(t *testing.T) 
 	assert.Equal(t, node.Name("test-node"), result.Name)
 	assert.Equal(t, common.ConnectionTypeWs, result.Connection.ConnectionType())
 	assert.Equal(t, node.SubscriptionMethodPoll, result.Subscription.MethodConfiguration.Method())
+}
+
+func TestNodeProperties_Map_InitialCursor(t *testing.T) {
+	n := validWsPollNode()
+	n.Subscription.InitialCursor = 1234
+
+	result, err := n.Map()
+
+	require.NoError(t, err)
+	assert.Equal(t, uint64(1234), result.Subscription.InitialCursor)
+}
+
+func TestNodeProperties_Map_EvmNode_Success(t *testing.T) {
+	n := validWsPollNode()
+	n.Type = node.TypeEvm.String()
+
+	result, err := n.Map()
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.Equal(t, node.TypeEvm, result.Type)
+	assert.Equal(t, node.Name("test-node"), result.Name)
+	assert.Equal(t, common.ConnectionTypeWs, result.Connection.ConnectionType())
+	assert.Equal(t, node.SubscriptionMethodPoll, result.Subscription.MethodConfiguration.Method())
+	assert.Equal(t, common.CommitmentConfirmed, result.Commitment)
+	assert.Nil(t, result.BackfillRpc)
+}
+
+// The UNCONFIRMED restriction on POLL nodes comes from Solana's getBlock, so
+// it doesn't apply to EVM nodes.
+func TestNodeProperties_Map_UnconfirmedEvmPollNode_Success(t *testing.T) {
+	n := validWsPollNode()
+	n.Type = node.TypeEvm.String()
+	n.Commitment = "UNCONFIRMED"
+
+	result, err := n.Map()
+
+	require.NoError(t, err)
+	assert.Equal(t, common.CommitmentUnconfirmed, result.Commitment)
+}
+
+func TestNodeProperties_Map_EvmNode_GrpcSubscription_Rejected(t *testing.T) {
+	n := validHttpGrpcNode()
+	n.Type = node.TypeEvm.String()
+	n.BackfillRpc = nil
+
+	_, err := n.Map()
+
+	assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	assert.ErrorContains(t, err, "GRPC subscription method is not supported for EVM nodes")
+}
+
+func TestNodeProperties_Map_EvmNode_WithBackfillRpc_Rejected(t *testing.T) {
+	n := validWsPollNode()
+	n.Type = node.TypeEvm.String()
+	n.BackfillRpc = validBackfillRpc()
+
+	_, err := n.Map()
+
+	assert.EqualError(t, err, "backfillRpc: not supported for EVM nodes")
 }
 
 func TestNodeProperties_Map_WsConnection_PubSubSubscription_Success(t *testing.T) {
@@ -264,8 +324,6 @@ func TestNodeProperties_Map_UnconfirmedPollNode_ReturnsValidationError(t *testin
 
 func TestNodeProperties_Map_HttpConnection_GrpcSubscription_Success(t *testing.T) {
 	n := validHttpGrpcNode()
-	n.Commitment = "UNCONFIRMED"
-	n.BackfillRpc = nil
 
 	result, err := n.Map()
 

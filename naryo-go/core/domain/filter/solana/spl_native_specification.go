@@ -185,6 +185,13 @@ func (s SplNativeSpecification) Strategy() filter.Strategy {
 	return StrategySplNative
 }
 
+// SupportsGlobalScope reports whether a filter using this specification may
+// have GLOBAL scope. An SPL native filter targets the SPL Token program's instructions, so it
+// must be scoped to that program: GLOBAL scope is not supported.
+func (s SplNativeSpecification) SupportsGlobalScope() bool {
+	return false
+}
+
 // EventName returns the SPL instruction name: SPL native instructions have
 // no separate on-chain event name, so the instruction name itself identifies
 // what was decoded.

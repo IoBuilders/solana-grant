@@ -57,7 +57,7 @@ func pubkeyArrayParam(position int, addresses []string) (parameter.ContractEvent
 		}
 		elements = append(elements, p)
 	}
-	return parameter.NewSolanaArrayParameter(position, elements)
+	return parameter.NewArrayParameter(position, elements)
 }
 
 // appendTrailingSigners appends a PUBLIC_KEY array parameter (possibly
@@ -147,5 +147,5 @@ func decodeExtensionTypesArray(data []byte, position int) (parameter.ContractEve
 		}
 		elements = append(elements, p)
 	}
-	return parameter.NewSolanaArrayParameter(position, elements)
+	return parameter.NewArrayParameter(position, elements)
 }

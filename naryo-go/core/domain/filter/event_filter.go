@@ -13,7 +13,8 @@ import (
 // scope and contract it targets, the chain-specific Specification used to
 // match, and its synchronization progress. It does not constrain the
 // commitment level: that is configured once on the Node. ContractAddress is nil for GLOBAL scope, where no single
-// contract is targeted. DynamicFilters are the templates that build new
+// contract is targeted, and GLOBAL scope is only allowed when the
+// Specification supports it (Specification.SupportsGlobalScope). DynamicFilters are the templates that build new
 // filters out of the contract events this filter matches.
 type EventFilter struct {
 	filter
@@ -108,6 +109,11 @@ func (f *EventFilter) validateScope() error {
 			return domainerrors.NewEmptyFieldError("ContractAddress", "EventFilter")
 		}
 	case ScopeGlobal:
+		if !f.Specification.SupportsGlobalScope() {
+			return domainerrors.NewInvalidFieldError(
+				"Scope", "EventFilter", "GLOBAL scope is not supported by strategy "+f.Specification.Strategy().String(),
+			)
+		}
 		if hasContractAddress {
 			return domainerrors.NewInvalidFieldError("ContractAddress", "EventFilter", "must be empty for GLOBAL scope")
 		}

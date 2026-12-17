@@ -18,6 +18,7 @@ func TestNewDynamicSplNativeSpecification(t *testing.T) {
 		template, err := NewDynamicSplNativeSpecification(SplInstructionMintTo, &zero)
 		require.NoError(t, err)
 		assert.Equal(t, StrategySplNative, template.Strategy())
+		assert.False(t, template.SupportsGlobalScope())
 		assert.Equal(t, SplInstructionMintTo, template.EventName())
 		assert.Equal(t, &zero, template.AddressPosition())
 	})

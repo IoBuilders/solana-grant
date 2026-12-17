@@ -14,9 +14,10 @@ import (
 )
 
 // SolanaRpcBlockInteractor implements interactor.BlockInteractor against a
-// Solana node's JSON-RPC HTTP endpoint. Each GetBlock/GetSlot/GetBlocks call
-// is a single, independent HTTP request: a failure is returned immediately
-// rather than retried internally, since retrying is the caller's concern.
+// Solana node's JSON-RPC HTTP endpoint. Each
+// GetBlock/GetCurrentBlockNumber/GetBlocks call is a single, independent HTTP
+// request: a failure is returned immediately rather than retried internally,
+// since retrying is the caller's concern.
 type SolanaRpcBlockInteractor struct {
 	endpoint   string
 	httpClient *http.Client
@@ -95,8 +96,9 @@ func (i *SolanaRpcBlockInteractor) Type() interactor.Type {
 // (v1) so blocks containing versioned transactions don't fail the whole call. A null RPC result means
 // the leader skipped slot, so it returns an error wrapping
 // block.ErrSlotSkipped, per the BlockInteractor contract; a JSON-RPC error
-// result is mapped to a typed error by mapRPCError.
-func (i *SolanaRpcBlockInteractor) GetBlock(ctx context.Context, slot uint64) (*block.SolanaBlock, error) {
+// result is mapped to a typed error by mapRPCError. The returned block is a
+// *block.SolanaBlock, and it is nil whenever the error isn't.
+func (i *SolanaRpcBlockInteractor) GetBlock(ctx context.Context, slot uint64) (block.Block, error) {
 	params := []any{
 		slot,
 		map[string]any{
@@ -113,12 +115,18 @@ func (i *SolanaRpcBlockInteractor) GetBlock(ctx context.Context, slot uint64) (*
 	if raw == nil {
 		return nil, fmt.Errorf("solana rpc: getBlock: null result for slot %d: %w", slot, block.ErrSlotSkipped)
 	}
-	return raw.toDomain(slot)
+	b, err := raw.toDomain(slot)
+	if err != nil {
+		// An untyped nil, so callers never get a nil *block.SolanaBlock
+		// wrapped in a non-nil block.Block
+		return nil, err
+	}
+	return b, nil
 }
 
-// GetSlot calls getSlot at the interactor's configured commitment, the same
-// level GetBlock reads at.
-func (i *SolanaRpcBlockInteractor) GetSlot(ctx context.Context) (uint64, error) {
+// GetCurrentBlockNumber calls getSlot at the interactor's configured
+// commitment, the same level GetBlock reads at, and returns the current slot.
+func (i *SolanaRpcBlockInteractor) GetCurrentBlockNumber(ctx context.Context) (uint64, error) {
 	params := []any{map[string]any{"commitment": rpcCommitment(i.commitment)}}
 	var slot uint64
 	if err := i.call(ctx, methodGetSlot, params, &slot); err != nil {

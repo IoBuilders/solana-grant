@@ -11,7 +11,7 @@ import (
 )
 
 func TestSolanaOptionParameter_New(t *testing.T) {
-	inner, err := NewSolanaStringParameter(0, "value")
+	inner, err := NewStringParameter(0, "value")
 	assert.NoError(t, err)
 
 	t.Run("Some", func(t *testing.T) {

@@ -18,6 +18,7 @@ func TestNewSplNativeSpecification(t *testing.T) {
 		spec, err := NewSplNativeSpecification(SplInstructionTransferChecked, &mint)
 		assert.NoError(t, err)
 		assert.Equal(t, StrategySplNative, spec.Strategy())
+		assert.False(t, spec.SupportsGlobalScope())
 		assert.Equal(t, SplInstructionTransferChecked, spec.Instruction)
 		require.NotNil(t, spec.MintAddress)
 		assert.Equal(t, mint, *spec.MintAddress)

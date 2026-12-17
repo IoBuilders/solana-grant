@@ -10,7 +10,7 @@ import (
 
 // ResolveAddress returns the address carried by the parameter at the
 // 0-based position among params, as a DynamicFilter does to turn a matched
-// contract event into a concrete Filter. Only PUBLIC_KEY and STRING
+// contract event into a concrete Filter. Only PUBLIC_KEY, ADDRESS and STRING
 // parameters with a non-blank string value can carry an address.
 func ResolveAddress(params []parameter.ContractEventParameter, position int) (string, error) {
 	if position < 0 {
@@ -20,7 +20,7 @@ func ResolveAddress(params []parameter.ContractEventParameter, position int) (st
 		if p.Position() != position {
 			continue
 		}
-		if p.Type() != parameter.TypePublicKey && p.Type() != parameter.TypeString {
+		if p.Type() != parameter.TypePublicKey && p.Type() != parameter.TypeAddress && p.Type() != parameter.TypeString {
 			return "", domainerrors.NewInvalidFieldError(
 				"Position", "DynamicFilter",
 				"parameter at position "+strconv.Itoa(position)+" is "+p.Type().String()+", not an address",

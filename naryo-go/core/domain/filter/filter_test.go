@@ -24,14 +24,17 @@ func validSyncState(t *testing.T, filterID uuid.UUID) *SyncState {
 
 // stubSpecification is a minimal Specification used to exercise the Filter
 // aggregate without pulling in any chain-specific package.
-// Its address records what stubTemplate.Build restricted it to.
+// Its address records what stubTemplate.Build restricted it to, and
+// noGlobalScope makes it reject GLOBAL scope.
 type stubSpecification struct {
-	address string
+	address       string
+	noGlobalScope bool
 }
 
 func (stubSpecification) Strategy() Strategy               { return Strategy("STUB") }
 func (stubSpecification) EventName() string                { return "stub-event" }
 func (stubSpecification) Matches(event.ContractEvent) bool { return false }
+func (s stubSpecification) SupportsGlobalScope() bool      { return !s.noGlobalScope }
 func (stubSpecification) Addresses() []string {
 	return nil
 }
@@ -73,6 +76,16 @@ func TestNewEventFilter(t *testing.T) {
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
+	t.Run("GlobalScopeUnsupportedBySpecification", func(t *testing.T) {
+		_, err := NewEventFilter(id, name, nodeID, ScopeGlobal, nil, stubSpecification{noGlobalScope: true}, validSyncState(t, id), nil)
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("ContractScopeUnaffectedBySpecificationGlobalSupport", func(t *testing.T) {
+		_, err := NewEventFilter(id, name, nodeID, ScopeContract, ptr("SomeProgram"), stubSpecification{noGlobalScope: true}, validSyncState(t, id), nil)
+		assert.NoError(t, err)
+	})
+
 	t.Run("GlobalScopeWithContractID", func(t *testing.T) {
 		_, err := NewEventFilter(id, name, nodeID, ScopeGlobal, ptr("SomeProgram"), validSpec(), validSyncState(t, id), nil)
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
@@ -111,7 +124,7 @@ func TestNewEventFilter(t *testing.T) {
 	})
 
 	t.Run("WithDynamicFilters", func(t *testing.T) {
-		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, stubTemplate{})
+		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{})
 		require.NoError(t, err)
 
 		f, err := NewEventFilter(id, name, nodeID, ScopeGlobal, nil, validSpec(), nil, []DynamicFilter{dynamic})
@@ -137,6 +150,7 @@ type matchingSpecification struct {
 func (matchingSpecification) Strategy() Strategy                 { return Strategy("STUB") }
 func (matchingSpecification) EventName() string                  { return "stub-event" }
 func (s matchingSpecification) Matches(event.ContractEvent) bool { return s.matches }
+func (matchingSpecification) SupportsGlobalScope() bool          { return true }
 func (matchingSpecification) Addresses() []string {
 	return nil
 }

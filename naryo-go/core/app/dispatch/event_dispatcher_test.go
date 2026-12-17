@@ -225,21 +225,32 @@ func cloneEventStore(es eventstore.EventStore) eventstore.EventStore {
 }
 
 // fakeTransaction counts Commit and Rollback calls; they return commitErr
-// and rollbackErr respectively.
+// and rollbackErr respectively. A successful Commit runs the AfterCommit
+// callbacks, as the real implementation does.
 type fakeTransaction struct {
 	commits     atomic.Int32
 	rollbacks   atomic.Int32
 	commitErr   error
 	rollbackErr error
+	afterCommit []func()
 }
 
 func (t *fakeTransaction) Commit() error {
 	t.commits.Add(1)
-	return t.commitErr
+	if t.commitErr != nil {
+		return t.commitErr
+	}
+	for _, fn := range t.afterCommit {
+		fn()
+	}
+	return nil
 }
 func (t *fakeTransaction) Rollback() error {
 	t.rollbacks.Add(1)
 	return t.rollbackErr
+}
+func (t *fakeTransaction) AfterCommit(fn func()) {
+	t.afterCommit = append(t.afterCommit, fn)
 }
 
 type txCtxKey struct{}

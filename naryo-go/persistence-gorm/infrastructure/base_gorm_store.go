@@ -25,7 +25,7 @@ func (s BaseStore[D]) DB(ctx context.Context) *gorm.DB {
 		return s.db.WithContext(ctx)
 	}
 
-	wrapper, ok := val.(db.GormTransaction)
+	wrapper, ok := val.(*db.GormTransaction)
 	if !ok {
 		return s.db.WithContext(ctx)
 	}

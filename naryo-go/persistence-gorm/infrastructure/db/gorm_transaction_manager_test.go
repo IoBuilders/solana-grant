@@ -30,9 +30,9 @@ func newMockedTransactionManager(t *testing.T) (*GormTransactionManager, *sql.DB
 
 // gormTransaction returns the GormTransaction stored in ctx, failing the test
 // if there is none.
-func gormTransaction(t *testing.T, tm *GormTransactionManager, ctx context.Context) GormTransaction {
+func gormTransaction(t *testing.T, tm *GormTransactionManager, ctx context.Context) *GormTransaction {
 	t.Helper()
-	tx, ok := tm.TransactionValue(ctx).(GormTransaction)
+	tx, ok := tm.TransactionValue(ctx).(*GormTransaction)
 	require.True(t, ok, "context must carry a GormTransaction")
 	return tx
 }
@@ -236,5 +236,6 @@ func TestGormTransactionManager_HasTransactionValue(t *testing.T) {
 // manager.
 type fakeTransaction struct{}
 
-func (fakeTransaction) Commit() error   { return nil }
-func (fakeTransaction) Rollback() error { return nil }
+func (fakeTransaction) Commit() error      { return nil }
+func (fakeTransaction) Rollback() error    { return nil }
+func (fakeTransaction) AfterCommit(func()) {}

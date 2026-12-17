@@ -10,6 +10,7 @@ import (
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
@@ -18,7 +19,7 @@ import (
 // ContractEventParameter per definition. It returns a typed buffer-underflow
 // error (domainerrors.ErrDecoding) if data runs out of bytes before defs
 // does, at any nesting depth.
-func DecodeBuffer(data []byte, defs []solana.ParameterDefinition) ([]parameter.ContractEventParameter, error) {
+func DecodeBuffer(data []byte, defs []filter.ParameterDefinition) ([]parameter.ContractEventParameter, error) {
 	params := make([]parameter.ContractEventParameter, 0, len(defs))
 	offset := 0
 	for _, def := range defs {
@@ -43,13 +44,13 @@ func requireBytes(data []byte, position, width int) error {
 
 // decodeValue decodes exactly one value described by def from the front of
 // data, returning the decoded parameter and how many bytes were consumed.
-func decodeValue(data []byte, def solana.ParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
+func decodeValue(data []byte, def filter.ParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
 	switch d := def.(type) {
-	case solana.BoolParameterDefinition:
+	case filter.BoolParameterDefinition:
 		if err := requireBytes(data, position, 1); err != nil {
 			return nil, 0, err
 		}
-		p, err := parameter.NewSolanaBoolParameter(position, data[0] != 0)
+		p, err := parameter.NewBoolParameter(position, data[0] != 0)
 		return p, 1, err
 
 	case solana.UintParameterDefinition:
@@ -89,39 +90,42 @@ func decodeValue(data []byte, def solana.ParameterDefinition, position int) (par
 		p, err := parameter.NewSolanaPublicKeyParameter(position, base58.Encode(data[:32]))
 		return p, 32, err
 
-	case solana.BytesFixedParameterDefinition:
+	case filter.BytesFixedParameterDefinition:
 		if err := requireBytes(data, position, d.ByteLength); err != nil {
 			return nil, 0, err
 		}
 		raw := make([]byte, d.ByteLength)
 		copy(raw, data[:d.ByteLength])
-		p, err := parameter.NewSolanaBytesFixedParameter(position, raw, d.ByteLength)
+		p, err := parameter.NewBytesFixedParameter(position, raw, d.ByteLength)
 		return p, d.ByteLength, err
 
-	case solana.StringParameterDefinition:
+	case filter.StringParameterDefinition:
 		raw, consumed, err := decodeLengthPrefixedBytes(data, position)
 		if err != nil {
 			return nil, 0, err
 		}
-		p, err := parameter.NewSolanaStringParameter(position, string(raw))
+		p, err := parameter.NewStringParameter(position, string(raw))
 		return p, consumed, err
 
-	case solana.BytesParameterDefinition:
+	case filter.BytesParameterDefinition:
 		raw, consumed, err := decodeLengthPrefixedBytes(data, position)
 		if err != nil {
 			return nil, 0, err
 		}
-		p, err := parameter.NewSolanaBytesParameter(position, raw)
+		p, err := parameter.NewBytesParameter(position, raw)
 		return p, consumed, err
 
-	case solana.ArrayParameterDefinition:
+	case filter.ArrayParameterDefinition:
 		return decodeArrayValue(data, d, position)
 
-	case solana.StructParameterDefinition:
+	case filter.StructParameterDefinition:
 		return decodeStructValue(data, d, position)
 
 	case solana.OptionParameterDefinition:
 		return decodeOptionValue(data, d, position)
+
+	case solana.EnumParameterDefinition:
+		return decodeEnumValue(data, d, position)
 	}
 
 	return nil, 0, domainerrors.NewInvalidFieldError("Definition", "DecodeBuffer", fmt.Sprintf("unsupported parameter definition %T", def))
@@ -148,7 +152,7 @@ func decodeLengthPrefixedBytes(data []byte, position int) ([]byte, int, error) {
 // decodeArrayValue decodes a fixed [T; N] (d.Length set) or dynamic Vec<T>
 // (d.Length nil, preceded by a u32 LE element count) by decoding Element
 // that many times in sequence.
-func decodeArrayValue(data []byte, d solana.ArrayParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
+func decodeArrayValue(data []byte, d filter.ArrayParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
 	offset := 0
 	count := 0
 	if d.Length != nil {
@@ -181,12 +185,12 @@ func decodeArrayValue(data []byte, d solana.ArrayParameterDefinition, position i
 		offset += n
 	}
 
-	p, err := parameter.NewSolanaArrayParameter(position, elements)
+	p, err := parameter.NewArrayParameter(position, elements)
 	return p, offset, err
 }
 
 // decodeStructValue decodes each of d.Fields in declaration order.
-func decodeStructValue(data []byte, d solana.StructParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
+func decodeStructValue(data []byte, d filter.StructParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
 	offset := 0
 	fields := make([]parameter.ContractEventParameter, 0, len(d.Fields))
 	for _, fieldDef := range d.Fields {
@@ -197,7 +201,7 @@ func decodeStructValue(data []byte, d solana.StructParameterDefinition, position
 		fields = append(fields, fp)
 		offset += n
 	}
-	p, err := parameter.NewSolanaStructParameter(position, fields)
+	p, err := parameter.NewStructParameter(position, fields)
 	return p, offset, err
 }
 
@@ -221,6 +225,36 @@ func decodeOptionValue(data []byte, d solana.OptionParameterDefinition, position
 	default:
 		return nil, 0, domainerrors.NewInvalidFieldError("Tag", "OptionParameterDefinition", fmt.Sprintf("invalid option tag byte %d, must be 0 or 1", data[0]))
 	}
+}
+
+// decodeEnumValue decodes a 1-byte variant index followed by the fields of
+// d.Variants[index].
+func decodeEnumValue(data []byte, d solana.EnumParameterDefinition, position int) (parameter.ContractEventParameter, int, error) {
+	if err := requireBytes(data, position, 1); err != nil {
+		return nil, 0, err
+	}
+	index := int(data[0])
+	if index >= len(d.Variants) {
+		return nil, 0, domainerrors.NewInvalidFieldError("Index", "EnumParameterDefinition", fmt.Sprintf("invalid enum variant index %d at position %d, must be below %d", index, position, len(d.Variants)))
+	}
+
+	indexP, err := parameter.NewSolanaUintParameter(0, big.NewInt(int64(index)), 8)
+	if err != nil {
+		return nil, 0, err
+	}
+	fields := []parameter.ContractEventParameter{indexP}
+	offset := 1
+	for i, fieldDef := range d.Variants[index] {
+		fp, n, err := decodeValue(data[offset:], fieldDef, i+1)
+		if err != nil {
+			return nil, 0, fmt.Errorf("enum at position %d, variant %d: %w", position, index, err)
+		}
+		fields = append(fields, fp)
+		offset += n
+	}
+
+	p, err := parameter.NewStructParameter(position, fields)
+	return p, offset, err
 }
 
 // decodeUintLE reads a little-endian unsigned integer of any byte length

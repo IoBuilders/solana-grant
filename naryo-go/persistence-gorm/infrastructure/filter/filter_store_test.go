@@ -20,7 +20,10 @@ import (
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
 )
 
-const testMintAddress = "So11111111111111111111111111111111111111112"
+const (
+	testMintAddress    = "So11111111111111111111111111111111111111112"
+	testProgramAddress = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+)
 
 func newMockedFilterStore(t *testing.T) (*FilterStore, sqlmock.Sqlmock) {
 	t.Helper()
@@ -42,9 +45,10 @@ func newMockedFilterStore(t *testing.T) (*FilterStore, sqlmock.Sqlmock) {
 func mustSplEventFilter(t *testing.T) *filter.EventFilter {
 	t.Helper()
 	mint := testMintAddress
+	program := testProgramAddress
 	spec, err := solana.NewSplNativeSpecification(solana.SplInstructionMintTo, &mint)
 	require.NoError(t, err)
-	f, err := filter.NewEventFilter(uuid.New(), "mints", uuid.New(), filter.ScopeGlobal, nil, spec, nil, nil)
+	f, err := filter.NewEventFilter(uuid.New(), "mints", uuid.New(), filter.ScopeContract, &program, spec, nil, nil)
 	require.NoError(t, err)
 	return f
 }

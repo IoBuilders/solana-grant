@@ -9,14 +9,14 @@ import (
 // SolanaIntParameter is the Solana implementation of a signed integer
 // argument (Anchor's i8/i16/i32/i64/i128 IDL types).
 type SolanaIntParameter struct {
-	solanaParameterBase
+	parameterBase
 	value *big.Int
 
 	BitSize int
 }
 
 func NewSolanaIntParameter(position int, value *big.Int, bitSize int) (SolanaIntParameter, error) {
-	base, err := newSolanaParameterBase(position)
+	base, err := newParameterBase(position)
 	if err != nil {
 		return SolanaIntParameter{}, err
 	}
@@ -26,7 +26,7 @@ func NewSolanaIntParameter(position int, value *big.Int, bitSize int) (SolanaInt
 	if !isValidSolanaIntegerBitSize(bitSize) {
 		return SolanaIntParameter{}, domainerrors.NewInvalidFieldError("BitSize", "SolanaIntParameter", "must be one of 8, 16, 32, 64, 128")
 	}
-	return SolanaIntParameter{solanaParameterBase: base, value: value, BitSize: bitSize}, nil
+	return SolanaIntParameter{parameterBase: base, value: value, BitSize: bitSize}, nil
 }
 
 func (p SolanaIntParameter) Type() Type {

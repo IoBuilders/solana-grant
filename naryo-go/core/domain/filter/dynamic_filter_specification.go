@@ -20,4 +20,10 @@ type DynamicSpecification interface {
 	// restricts is strategy-specific (e.g. an Anchor account, or an SPL
 	// mint).
 	Build(address *string) (Specification, error)
+
+	// SupportsGlobalScope reports whether a DynamicEventFilter using this
+	// specification may have GLOBAL scope. It must agree with the
+	// SupportsGlobalScope of the Specification that Build returns, since the
+	// built EventFilter inherits the template's scope.
+	SupportsGlobalScope() bool
 }

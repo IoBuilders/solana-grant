@@ -3,9 +3,8 @@ package node
 import (
 	"strings"
 
-	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
-
 	"github.com/google/uuid"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 )
@@ -30,16 +29,27 @@ type Node struct {
 // NewSolanaNode builds a Solana Node. An empty commitment defaults to
 // common.CommitmentConfirmed, and a nil backfillRpc means none is configured,
 // which is only valid on a non-GRPC or UNCONFIRMED node.
-// The remaining node types (EVM, HEDERA) will get their own constructors when
+// The remaining node type (HEDERA) will get its own constructor when
 // supported.
 func NewSolanaNode(id uuid.UUID, name Name, connection common.Connection, subscription SubscriptionConfiguration, commitment common.Commitment, backfillRpc *BackfillRpc, eventStore *EventStore, janitor *Janitor) (*Node, error) {
+	return newNode(TypeSolana, id, name, connection, subscription, commitment, backfillRpc, eventStore, janitor)
+}
+
+// NewEvmNode builds an EVM Node. An empty commitment defaults to
+// common.CommitmentConfirmed. An EVM node never has a BackfillRpc: it can't
+// use GRPC, the only subscription method one is accepted on.
+func NewEvmNode(id uuid.UUID, name Name, connection common.Connection, subscription SubscriptionConfiguration, commitment common.Commitment, eventStore *EventStore, janitor *Janitor) (*Node, error) {
+	return newNode(TypeEvm, id, name, connection, subscription, commitment, nil, eventStore, janitor)
+}
+
+func newNode(nodeType Type, id uuid.UUID, name Name, connection common.Connection, subscription SubscriptionConfiguration, commitment common.Commitment, backfillRpc *BackfillRpc, eventStore *EventStore, janitor *Janitor) (*Node, error) {
 	if commitment == "" {
 		commitment = common.CommitmentConfirmed
 	}
 	n := &Node{
 		ID:           id,
 		Name:         name,
-		Type:         TypeSolana,
+		Type:         nodeType,
 		Connection:   connection,
 		Subscription: subscription,
 		Commitment:   commitment,
@@ -94,7 +104,7 @@ func (n *Node) validate() error {
 // with Solana's getBlock and getBlocks at the node's commitment, and neither
 // supports a commitment below confirmed.
 func (n *Node) validatePollCommitment() error {
-	if n.Subscription.MethodConfiguration.Method() == SubscriptionMethodPoll && n.Commitment == common.CommitmentUnconfirmed {
+	if n.Type == TypeSolana && n.Subscription.MethodConfiguration.Method() == SubscriptionMethodPoll && n.Commitment == common.CommitmentUnconfirmed {
 		return domainerrors.NewInvalidFieldError("Commitment", "Node", "not supported with POLL subscriptions, as getBlock/getBlocks need at least CONFIRMED")
 	}
 	return nil
@@ -127,6 +137,14 @@ func (n *Node) validateBackfillRpc() error {
 // rate limit.
 func (n *Node) validateSubscriptionMethod() error {
 	method := n.Subscription.MethodConfiguration.Method()
+	// GRPC streams Solana transactions (Yellowstone/LaserStream): it has no
+	// EVM counterpart.
+	if n.Type == TypeEvm && method == SubscriptionMethodGrpc {
+		return domainerrors.NewInvalidFieldError(
+			"Subscription", "Node",
+			"GRPC subscription method is not supported for EVM nodes",
+		)
+	}
 	if n.Connection.ConnectionType() == common.ConnectionTypeHttp && method == SubscriptionMethodPubSub {
 		return domainerrors.NewInvalidFieldError(
 			"Subscription", "Node",

@@ -128,7 +128,7 @@ func decodeUiAmountToAmount(data []byte, accounts []string) ([]parameter.Contrac
 	if err != nil {
 		return nil, err
 	}
-	uiAmount, err := parameter.NewSolanaStringParameter(1, string(data))
+	uiAmount, err := parameter.NewStringParameter(1, string(data))
 	if err != nil {
 		return nil, err
 	}

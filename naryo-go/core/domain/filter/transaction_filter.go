@@ -93,9 +93,12 @@ func (f *TransactionFilter) Addresses() []string {
 //   - IdentifierTypeAddresses matches if every one of Value's entries is
 //     present in tx's account list (Solana-only: tx must be a
 //     SolanaTransaction).
-//   - Every other IdentifierType has no Solana mapping yet — Solana has no
-//     single from/to address or Hedera-style entity/token concept the way
-//     Ethereum and Hedera do — and never matches.
+//   - IdentifierTypeFromAddress / IdentifierTypeToAddress match if tx's
+//     sender / recipient equals any one of Value's entries, ignoring case
+//     since EVM hex addresses are case-insensitive (EVM-only: tx must be an
+//     EvmTransaction; a contract creation has no recipient and never
+//     matches IdentifierTypeToAddress).
+//   - IdentifierTypeIdentityID has no mapping yet and never matches.
 func (f *TransactionFilter) Matches(tx event.BlockTransaction) bool {
 	if !slices.Contains(f.Statuses, statusOf(tx.HasError())) {
 		return false
@@ -109,7 +112,19 @@ func (f *TransactionFilter) Matches(tx event.BlockTransaction) bool {
 			return false
 		}
 		return allContained(f.Value, solanaTx.Accounts())
-	case IdentifierTypeToAddress, IdentifierTypeFromAddress, IdentifierTypeIdentityID:
+	case IdentifierTypeFromAddress:
+		evmTx, ok := tx.(event.EvmTransaction)
+		if !ok {
+			return false
+		}
+		return containsAddress(f.Value, evmTx.From())
+	case IdentifierTypeToAddress:
+		evmTx, ok := tx.(event.EvmTransaction)
+		if !ok || evmTx.To() == nil {
+			return false
+		}
+		return containsAddress(f.Value, *evmTx.To())
+	case IdentifierTypeIdentityID:
 		return false
 	default:
 		return false
@@ -120,6 +135,17 @@ func (f *TransactionFilter) Matches(tx event.BlockTransaction) bool {
 func containsString(values []string, target string) bool {
 	for _, v := range values {
 		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+// containsAddress reports whether address is present in values, ignoring
+// case: an EVM hex address only differs in case by its EIP-55 checksum.
+func containsAddress(values []string, address string) bool {
+	for _, v := range values {
+		if strings.EqualFold(v, address) {
 			return true
 		}
 	}

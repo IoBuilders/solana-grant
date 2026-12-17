@@ -14,12 +14,16 @@ import (
 )
 
 // stubTemplate is a minimal DynamicSpecification: it reads its address at
-// position and builds a stubSpecification carrying it.
+// position and builds a stubSpecification carrying it. noGlobalScope makes it
+// reject GLOBAL scope.
 type stubTemplate struct {
-	position *int
+	position      *int
+	noGlobalScope bool
 }
 
 func (stubTemplate) Strategy() Strategy { return Strategy("STUB") }
+
+func (s stubTemplate) SupportsGlobalScope() bool { return !s.noGlobalScope }
 
 func (s stubTemplate) AddressPosition() *int { return s.position }
 
@@ -46,7 +50,7 @@ func TestNewDynamicEventFilter(t *testing.T) {
 
 	t.Run("ValidContractScope", func(t *testing.T) {
 		address := programAddress
-		f, err := NewDynamicEventFilter(name, ScopeContract, &address, stubTemplate{position: intPtr(0)})
+		f, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{position: intPtr(0)})
 		require.NoError(t, err)
 		assert.Equal(t, name, f.Name())
 		assert.Equal(t, FilterTypeEvent, f.Type())
@@ -58,41 +62,75 @@ func TestNewDynamicEventFilter(t *testing.T) {
 	})
 
 	t.Run("ValidGlobalScope", func(t *testing.T) {
-		f, err := NewDynamicEventFilter(name, ScopeGlobal, nil, stubTemplate{position: nil})
+		f, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{position: nil})
 		require.NoError(t, err)
 		assert.Nil(t, f.ContractAddress)
 		assert.Nil(t, f.Specification.AddressPosition())
 	})
 
 	t.Run("BlankName", func(t *testing.T) {
-		_, err := NewDynamicEventFilter(Name("  "), ScopeGlobal, nil, stubTemplate{position: nil})
+		_, err := NewDynamicEventFilter(Name("  "), ScopeGlobal, nil, nil, stubTemplate{position: nil})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
 	t.Run("InvalidScope", func(t *testing.T) {
-		_, err := NewDynamicEventFilter(name, Scope("PROGRAM"), nil, stubTemplate{position: nil})
+		_, err := NewDynamicEventFilter(name, Scope("PROGRAM"), nil, nil, stubTemplate{position: nil})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
 	t.Run("NilSpecification", func(t *testing.T) {
-		_, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil)
+		_, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, nil)
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
 	t.Run("ContractScopeWithoutAddress", func(t *testing.T) {
-		_, err := NewDynamicEventFilter(name, ScopeContract, nil, stubTemplate{position: nil})
+		_, err := NewDynamicEventFilter(name, ScopeContract, nil, nil, stubTemplate{position: nil})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
 	t.Run("ContractScopeWithBlankAddress", func(t *testing.T) {
 		address := "  "
-		_, err := NewDynamicEventFilter(name, ScopeContract, &address, stubTemplate{position: nil})
+		_, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{position: nil})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
 	t.Run("GlobalScopeWithAddress", func(t *testing.T) {
 		address := programAddress
-		_, err := NewDynamicEventFilter(name, ScopeGlobal, &address, stubTemplate{position: nil})
+		_, err := NewDynamicEventFilter(name, ScopeGlobal, &address, nil, stubTemplate{position: nil})
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("ValidContractScopeWithContractAddressPosition", func(t *testing.T) {
+		f, err := NewDynamicEventFilter(name, ScopeContract, nil, intPtr(4), stubTemplate{position: nil})
+		require.NoError(t, err)
+		assert.Nil(t, f.ContractAddress)
+		assert.Equal(t, intPtr(4), f.ContractAddressPosition)
+	})
+
+	t.Run("ContractScopeWithAddressAndContractAddressPosition", func(t *testing.T) {
+		address := programAddress
+		_, err := NewDynamicEventFilter(name, ScopeContract, &address, intPtr(4), stubTemplate{position: nil})
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("NegativeContractAddressPosition", func(t *testing.T) {
+		_, err := NewDynamicEventFilter(name, ScopeContract, nil, intPtr(-1), stubTemplate{position: nil})
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("GlobalScopeUnsupportedBySpecification", func(t *testing.T) {
+		_, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{noGlobalScope: true})
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
+	t.Run("ContractScopeUnaffectedBySpecificationGlobalSupport", func(t *testing.T) {
+		address := programAddress
+		_, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{noGlobalScope: true})
+		assert.NoError(t, err)
+	})
+
+	t.Run("GlobalScopeWithContractAddressPosition", func(t *testing.T) {
+		_, err := NewDynamicEventFilter(name, ScopeGlobal, nil, intPtr(4), stubTemplate{position: nil})
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
 
@@ -107,7 +145,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 
 	t.Run("ContractScopeWithLiteralAddress", func(t *testing.T) {
 		address := programAddress
-		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, stubTemplate{position: intPtr(0)})
+		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{position: intPtr(0)})
 		require.NoError(t, err)
 
 		built, err := dynamic.MapToFilter(parentID, nodeID, params)
@@ -124,9 +162,35 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 		assert.Equal(t, stubSpecification{address: mintAddress}, eventFilter.Specification)
 	})
 
+	t.Run("ContractScopeWithContractAddressPosition", func(t *testing.T) {
+		dynamic, err := NewDynamicEventFilter(name, ScopeContract, nil, intPtr(4), stubTemplate{position: nil})
+		require.NoError(t, err)
+
+		built, err := dynamic.MapToFilter(parentID, nodeID, params)
+		require.NoError(t, err)
+
+		eventFilter, ok := built.(*EventFilter)
+		require.True(t, ok)
+		expectedID, err := dynamicFilterID(parentID, name, evmAddress, "")
+		require.NoError(t, err)
+		assert.Equal(t, expectedID, eventFilter.ID())
+		assert.Equal(t, ScopeContract, eventFilter.Scope)
+		require.NotNil(t, eventFilter.ContractAddress)
+		assert.Equal(t, evmAddress, *eventFilter.ContractAddress)
+		assert.Equal(t, stubSpecification{}, eventFilter.Specification)
+	})
+
+	t.Run("UnresolvableContractAddress", func(t *testing.T) {
+		dynamic, err := NewDynamicEventFilter(name, ScopeContract, nil, intPtr(9), stubTemplate{position: nil})
+		require.NoError(t, err)
+
+		_, err = dynamic.MapToFilter(parentID, nodeID, params)
+		assert.ErrorIs(t, err, domainerrors.ErrValidation)
+	})
+
 	t.Run("LiteralAddressNeedsNoParameters", func(t *testing.T) {
 		address := programAddress
-		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, stubTemplate{position: nil})
+		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{position: nil})
 		require.NoError(t, err)
 
 		built, err := dynamic.MapToFilter(parentID, nodeID, nil)
@@ -140,7 +204,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 
 	t.Run("LiteralAddressIsNotSharedWithTheBuiltFilter", func(t *testing.T) {
 		address := programAddress
-		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, stubTemplate{position: nil})
+		dynamic, err := NewDynamicEventFilter(name, ScopeContract, &address, nil, stubTemplate{position: nil})
 		require.NoError(t, err)
 
 		built, err := dynamic.MapToFilter(parentID, nodeID, nil)
@@ -151,7 +215,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 	})
 
 	t.Run("GlobalScopeWithoutSpecificationAddress", func(t *testing.T) {
-		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, stubTemplate{position: nil})
+		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{position: nil})
 		require.NoError(t, err)
 
 		built, err := dynamic.MapToFilter(parentID, nodeID, params)
@@ -164,7 +228,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 	})
 
 	t.Run("UnresolvableSpecificationAddress", func(t *testing.T) {
-		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, stubTemplate{position: intPtr(9)})
+		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{position: intPtr(9)})
 		require.NoError(t, err)
 
 		_, err = dynamic.MapToFilter(parentID, nodeID, params)
@@ -174,7 +238,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 	t.Run("SpecificationWithAddressError", func(t *testing.T) {
 		specErr := errors.New("spec failed")
 		spec := failingBuildTemplate{stubTemplate: stubTemplate{position: intPtr(0)}, err: specErr}
-		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, spec)
+		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, spec)
 		require.NoError(t, err)
 
 		_, err = dynamic.MapToFilter(parentID, nodeID, params)
@@ -182,7 +246,7 @@ func TestDynamicEventFilter_MapToFilter(t *testing.T) {
 	})
 
 	t.Run("NilParentID", func(t *testing.T) {
-		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, stubTemplate{position: nil})
+		dynamic, err := NewDynamicEventFilter(name, ScopeGlobal, nil, nil, stubTemplate{position: nil})
 		require.NoError(t, err)
 
 		_, err = dynamic.MapToFilter(uuid.Nil, nodeID, params)
@@ -206,7 +270,7 @@ func TestDynamicEventFilter_MapToFilter_DeterministicID(t *testing.T) {
 	}
 	template := func(t *testing.T, name Name, scope Scope, contractAddress *string, specificationAddressPosition *int) *DynamicEventFilter {
 		t.Helper()
-		dynamic, err := NewDynamicEventFilter(name, scope, contractAddress, stubTemplate{position: specificationAddressPosition})
+		dynamic, err := NewDynamicEventFilter(name, scope, contractAddress, nil, stubTemplate{position: specificationAddressPosition})
 		require.NoError(t, err)
 		return dynamic
 	}
@@ -242,5 +306,19 @@ func TestDynamicEventFilter_MapToFilter_DeterministicID(t *testing.T) {
 			build(t, parentID, template(t, name, ScopeContract, &mint, nil)),
 			build(t, parentID, template(t, name, ScopeGlobal, nil, intPtr(0))),
 		)
+	})
+
+	t.Run("ContractAddressPosition", func(t *testing.T) {
+		byPosition := func(t *testing.T, position int) *DynamicEventFilter {
+			t.Helper()
+			dynamic, err := NewDynamicEventFilter(name, ScopeContract, nil, intPtr(position), stubTemplate{position: nil})
+			require.NoError(t, err)
+			return dynamic
+		}
+
+		assert.NotEqual(t, build(t, parentID, byPosition(t, 0)), build(t, parentID, byPosition(t, 4)),
+			"each address read from the event builds its own filter")
+		assert.Equal(t, build(t, parentID, template(t, name, ScopeContract, &mint, nil)), build(t, parentID, byPosition(t, 0)),
+			"the ID depends on the contract address, not on where it came from")
 	})
 }

@@ -29,16 +29,16 @@ func (stubEvent) NodeID() uuid.UUID     { return uuid.Nil }
 
 // fakeBlockInteractor is a hand-written test double for interactor.BlockInteractor.
 // GetBlock returns err if set, block otherwise, and counts its calls. The
-// trigger never calls GetSlot or GetBlocks, so they are unused stubs.
+// trigger never calls GetCurrentBlockNumber or GetBlocks, so they are unused stubs.
 type fakeBlockInteractor struct {
-	block *block.SolanaBlock
+	block block.Block
 	err   error
 	calls int
 }
 
 func (i *fakeBlockInteractor) Type() interactor.Type { return interactor.TypeBlock }
 
-func (i *fakeBlockInteractor) GetBlock(context.Context, uint64) (*block.SolanaBlock, error) {
+func (i *fakeBlockInteractor) GetBlock(context.Context, uint64) (block.Block, error) {
 	i.calls++
 	if i.err != nil {
 		return nil, i.err
@@ -46,7 +46,7 @@ func (i *fakeBlockInteractor) GetBlock(context.Context, uint64) (*block.SolanaBl
 	return i.block, nil
 }
 
-func (i *fakeBlockInteractor) GetSlot(context.Context) (uint64, error) { return 0, nil }
+func (i *fakeBlockInteractor) GetCurrentBlockNumber(context.Context) (uint64, error) { return 0, nil }
 
 func (i *fakeBlockInteractor) GetBlocks(context.Context, uint64, uint64) ([]uint64, error) {
 	return nil, nil
@@ -171,6 +171,29 @@ func TestSlotProcessorPermanentTrigger_Process_MappingError_ReturnsError(t *test
 
 	require.Error(t, err)
 	assert.Empty(t, dispatcher.dispatched)
+}
+
+// Only a non-nil *block.SolanaBlock can be mapped to a SolanaBlockEvent.
+// block.Block is closed, so a test can't return another chain's block, only a
+// nil one: either a nil interface or a nil *block.SolanaBlock wrapped in it.
+func TestSlotProcessorPermanentTrigger_Process_NotASolanaBlock_ReturnsError(t *testing.T) {
+	tests := map[string]block.Block{
+		"NilBlock":              nil,
+		"NilSolanaBlockPointer": (*block.SolanaBlock)(nil),
+	}
+	for name, b := range tests {
+		t.Run(name, func(t *testing.T) {
+			blockInteractor := &fakeBlockInteractor{block: b}
+			dispatcher := &fakeDispatcher{}
+			trg := NewSlotProcessorPermanentTrigger(blockInteractor, dispatcher)
+
+			err := trg.Process(context.Background(), mustSlotEvent(t, uuid.New(), 42))
+
+			require.ErrorContains(t, err, "unexpected block type")
+			assert.Empty(t, dispatcher.dispatched)
+			assert.Equal(t, 1, blockInteractor.calls, "GetBlock must be attempted exactly once")
+		})
+	}
 }
 
 func TestSlotProcessorPermanentTrigger_Process_IgnoresUnsupportedEvent(t *testing.T) {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ type RetryConfigurationProperties struct {
 
 type NodeSubscriptionProperties struct {
 	Method               string        `mapstructure:"method"`
-	InitialSlot          uint64        `mapstructure:"initialSlot"`
+	InitialCursor        uint64        `mapstructure:"initialCursor"`
 	AsyncProcessing      bool          `mapstructure:"asyncProcessing"`
 	Interval             time.Duration `mapstructure:"interval"`
 	MaxSlotRange         uint64        `mapstructure:"maxSlotRange"`
@@ -104,26 +105,32 @@ func (n *NodeProperties) Map() (*node.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	subscription, err := node.NewSubscriptionConfiguration(subscriptionMethod, n.Subscription.InitialCursor, n.Subscription.AsyncProcessing)
+	if err != nil {
+		return nil, err
+	}
+	eventStore, err := mapEventStore(n.EventStore)
+	if err != nil {
+		return nil, err
+	}
+	janitor, err := mapJanitor(n.Janitor)
+	if err != nil {
+		return nil, err
+	}
+	commitment := common.Commitment(strings.ToUpper(strings.TrimSpace(n.Commitment)))
 	switch n.Type {
 	case node.TypeSolana.String():
-		subscription, err := node.NewSubscriptionConfiguration(subscriptionMethod, n.Subscription.InitialSlot, n.Subscription.AsyncProcessing)
-		if err != nil {
-			return nil, err
-		}
 		backfillRpc, err := mapBackfillRpc(n.BackfillRpc, n.Subscription.AsyncProcessing)
 		if err != nil {
 			return nil, err
 		}
-		eventStore, err := mapEventStore(n.EventStore)
-		if err != nil {
-			return nil, err
-		}
-		janitor, err := mapJanitor(n.Janitor)
-		if err != nil {
-			return nil, err
-		}
-		commitment := common.Commitment(strings.ToUpper(strings.TrimSpace(n.Commitment)))
 		return node.NewSolanaNode(id, node.Name(n.Name), connection, subscription, commitment, backfillRpc, eventStore, janitor)
+	case node.TypeEvm.String():
+		// NewEvmNode takes no backfillRpc: reject it rather than ignore it.
+		if n.BackfillRpc != nil {
+			return nil, errors.New("backfillRpc: not supported for EVM nodes")
+		}
+		return node.NewEvmNode(id, node.Name(n.Name), connection, subscription, commitment, eventStore, janitor)
 	default:
 		return nil, fmt.Errorf("unsupported node type: %s", n.Type)
 	}
@@ -220,7 +227,7 @@ func mapBackfillRpc(p *NodeBackfillRpcProperties, asyncProcessing bool) (*node.B
 	if err != nil {
 		return nil, fmt.Errorf("backfillRpc: %w", err)
 	}
-	subscription, err := node.NewSubscriptionConfiguration(method, p.Subscription.InitialSlot, asyncProcessing)
+	subscription, err := node.NewSubscriptionConfiguration(method, p.Subscription.InitialCursor, asyncProcessing)
 	if err != nil {
 		return nil, fmt.Errorf("backfillRpc: %w", err)
 	}

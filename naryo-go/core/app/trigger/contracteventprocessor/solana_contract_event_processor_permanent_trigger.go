@@ -171,13 +171,10 @@ func (t *SolanaContractEventProcessorPermanentTrigger) registerMetric(ctx contex
 	}
 }
 
-// matchesProgram reports whether f targets programID: every GLOBAL-scope
-// filter matches any program, while a CONTRACT-scope filter matches only its
-// own ContractAddress.
+// matchesProgram reports whether f targets programID, i.e. whether its
+// ContractAddress is programID. Solana filters (ANCHOR, SPL_NATIVE) can't
+// have GLOBAL scope, so a filter without a ContractAddress matches nothing.
 func matchesProgram(f *filter.EventFilter, programID string) bool {
-	if f.Scope == filter.ScopeGlobal {
-		return true
-	}
 	return f.ContractAddress != nil && *f.ContractAddress == programID
 }
 

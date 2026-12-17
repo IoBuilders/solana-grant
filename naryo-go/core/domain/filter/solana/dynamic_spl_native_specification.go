@@ -32,6 +32,12 @@ func (s DynamicSplNativeSpecification) Strategy() filter.Strategy {
 	return StrategySplNative
 }
 
+// SupportsGlobalScope reports whether a filter using this specification may
+// have GLOBAL scope. GLOBAL scope is not supported, as for the SplNativeSpecification it builds.
+func (s DynamicSplNativeSpecification) SupportsGlobalScope() bool {
+	return false
+}
+
 // EventName returns the SPL instruction name: as for SplNativeSpecification,
 // the instruction itself identifies what is decoded.
 func (s DynamicSplNativeSpecification) EventName() string {

@@ -330,8 +330,9 @@ var _ appstore.EventStoreStore = (*fakeEventStoreStore)(nil)
 // fakeTransaction is a no-op db.Transaction.
 type fakeTransaction struct{}
 
-func (fakeTransaction) Commit() error   { return nil }
-func (fakeTransaction) Rollback() error { return nil }
+func (fakeTransaction) Commit() error      { return nil }
+func (fakeTransaction) Rollback() error    { return nil }
+func (fakeTransaction) AfterCommit(func()) {}
 
 type txCtxKey struct{}
 
@@ -887,7 +888,8 @@ func TestDefaultNodeInitializer_Initialize_FinalizedNode_ReadsAndStampsFinalized
 		require.NoError(t, err)
 		filterName, err := domainfilter.NewName("test-filter")
 		require.NoError(t, err)
-		eventFilter, err := domainfilter.NewEventFilter(uuid.New(), filterName, n.ID, domainfilter.ScopeGlobal, nil, spec, nil, nil)
+		programID := "prog"
+		eventFilter, err := domainfilter.NewEventFilter(uuid.New(), filterName, n.ID, domainfilter.ScopeContract, &programID, spec, nil, nil)
 		require.NoError(t, err)
 
 		producer := &fakeProducer{supports: broadcaster.TypeHTTP}

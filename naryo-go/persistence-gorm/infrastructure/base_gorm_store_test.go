@@ -162,7 +162,7 @@ func TestBase_DB_Transaction(t *testing.T) {
 		mock.ExpectBegin()
 		ctx, err := tm.WithNewTransactionValue(context.Background())
 		require.NoError(t, err)
-		tx, ok := tm.TransactionValue(ctx).(db.GormTransaction)
+		tx, ok := tm.TransactionValue(ctx).(*db.GormTransaction)
 		require.True(t, ok)
 
 		got := s.DB(ctx)

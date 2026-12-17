@@ -9,14 +9,14 @@ import (
 // SolanaUintParameter is the Solana implementation of an unsigned integer
 // argument (Anchor's u8/u16/u32/u64/u128 IDL types).
 type SolanaUintParameter struct {
-	solanaParameterBase
+	parameterBase
 	value *big.Int
 
 	BitSize int
 }
 
 func NewSolanaUintParameter(position int, value *big.Int, bitSize int) (SolanaUintParameter, error) {
-	base, err := newSolanaParameterBase(position)
+	base, err := newParameterBase(position)
 	if err != nil {
 		return SolanaUintParameter{}, err
 	}
@@ -29,7 +29,7 @@ func NewSolanaUintParameter(position int, value *big.Int, bitSize int) (SolanaUi
 	if !isValidSolanaIntegerBitSize(bitSize) {
 		return SolanaUintParameter{}, domainerrors.NewInvalidFieldError("BitSize", "SolanaUintParameter", "must be one of 8, 16, 32, 64, 128")
 	}
-	return SolanaUintParameter{solanaParameterBase: base, value: value, BitSize: bitSize}, nil
+	return SolanaUintParameter{parameterBase: base, value: value, BitSize: bitSize}, nil
 }
 
 func (p SolanaUintParameter) Type() Type {

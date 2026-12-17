@@ -17,6 +17,7 @@ func TestType_IsValid(t *testing.T) {
 	assert.True(t, TypeBytes.IsValid())
 	assert.True(t, TypeBytesFixed.IsValid())
 	assert.True(t, TypePublicKey.IsValid())
+	assert.True(t, TypeAddress.IsValid())
 	assert.True(t, TypeArray.IsValid())
 	assert.True(t, TypeStruct.IsValid())
 	assert.True(t, TypeOption.IsValid())
