@@ -4,16 +4,16 @@ package parameter
 // address argument (Anchor's pubkey/publicKey IDL type), the Solana
 // analogue of an Ethereum address.
 type SolanaPublicKeyParameter struct {
-	solanaParameterBase
+	parameterBase
 	value string
 }
 
 func NewSolanaPublicKeyParameter(position int, value string) (SolanaPublicKeyParameter, error) {
-	base, err := newSolanaParameterBase(position)
+	base, err := newParameterBase(position)
 	if err != nil {
 		return SolanaPublicKeyParameter{}, err
 	}
-	return SolanaPublicKeyParameter{solanaParameterBase: base, value: value}, nil
+	return SolanaPublicKeyParameter{parameterBase: base, value: value}, nil
 }
 
 func (p SolanaPublicKeyParameter) Type() Type {

@@ -17,7 +17,7 @@ import (
 
 func TestFromSolanaContractEventDomain_ParameterValues(t *testing.T) {
 	str := func(position int, value string) parameter.ContractEventParameter {
-		p, err := parameter.NewSolanaStringParameter(position, value)
+		p, err := parameter.NewStringParameter(position, value)
 		require.NoError(t, err)
 		return p
 	}
@@ -27,7 +27,7 @@ func TestFromSolanaContractEventDomain_ParameterValues(t *testing.T) {
 		return p
 	}
 	boolean := func(position int, value bool) parameter.ContractEventParameter {
-		p, err := parameter.NewSolanaBoolParameter(position, value)
+		p, err := parameter.NewBoolParameter(position, value)
 		require.NoError(t, err)
 		return p
 	}
@@ -40,12 +40,12 @@ func TestFromSolanaContractEventDomain_ParameterValues(t *testing.T) {
 		if value == nil {
 			value = []parameter.ContractEventParameter{}
 		}
-		p, err := parameter.NewSolanaArrayParameter(position, value)
+		p, err := parameter.NewArrayParameter(position, value)
 		require.NoError(t, err)
 		return p
 	}
 	structure := func(position int, value ...parameter.ContractEventParameter) parameter.ContractEventParameter {
-		p, err := parameter.NewSolanaStructParameter(position, value)
+		p, err := parameter.NewStructParameter(position, value)
 		require.NoError(t, err)
 		return p
 	}

@@ -957,23 +957,23 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_EmptyReplayWindow_SubscribesL
 	assert.Empty(t, dispatcher.dispatched())
 }
 
-// --- gap recovery: initial slot ---
+// --- gap recovery: initial cursor ---
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotInsideReplayWindow_ReplaysFromInitialSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialCursorInsideReplayWindow_ReplaysFromInitialCursor(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 150
+	n.Subscription.InitialCursor = 150
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	dispatcher := &fakeDispatcher{}
 	s := newTestGrpcSubscriber(n, inter, dispatcher, singleFilter(n), NewSolanaStartSlotCalculator(n, &fakeBlockInteractor{slot: 1000}, &fakeLatestBlockStore{}), &fakeBlockInteractor{slot: 1000}, retry.NewCustomRetryer(), retryConfiguration(1))
 
 	assert.Equal(t, slotPtr(150), subscribeOnce(t, s, inter))
-	assert.Empty(t, dispatcher.dispatched(), "nothing to backfill when the initial slot is inside the replay window")
+	assert.Empty(t, dispatcher.dispatched(), "nothing to backfill when the initial cursor is inside the replay window")
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotAtReplayWindowStart_ReplaysFromInitialSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialCursorAtReplayWindowStart_ReplaysFromInitialCursor(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 100
+	n.Subscription.InitialCursor = 100
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	dispatcher := &fakeDispatcher{}
@@ -983,9 +983,9 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotAt
 	assert.Empty(t, dispatcher.dispatched())
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotBeforeReplayWindow_BackfillsFromInitialSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialCursorBeforeReplayWindow_BackfillsFromInitialCursor(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 95
+	n.Subscription.InitialCursor = 95
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	store := &fakeLatestBlockStore{}
@@ -993,15 +993,15 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotBe
 	s := newTestGrpcSubscriber(n, inter, dispatcher, singleFilter(n), NewSolanaStartSlotCalculator(n, &fakeBlockInteractor{slot: 1000}, store), &fakeBlockInteractor{slot: 1000}, retry.NewCustomRetryer(), retryConfiguration(1))
 
 	assert.Equal(t, slotPtr(100), subscribeOnce(t, s, inter))
-	assert.Equal(t, slotRange(95, 99), dispatchedOrder(dispatcher), "the slots from the initial slot up to the replay window are backfilled")
+	assert.Equal(t, slotRange(95, 99), dispatchedOrder(dispatcher), "the slots from the initial cursor up to the replay window are backfilled")
 	for _, e := range dispatcher.dispatched() {
 		assert.Equal(t, n.ID, e.NodeID(), "backfilled slots belong to the node")
 	}
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotBeforeReplayWindowWithoutBackfill_ReplaysFromFirstAvailableSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialCursorBeforeReplayWindowWithoutBackfill_ReplaysFromFirstAvailableSlot(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 50
+	n.Subscription.InitialCursor = 50
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	dispatcher := &fakeDispatcher{}
@@ -1015,9 +1015,9 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotBe
 	assert.True(t, logger.hasWarn("Slots outside the GRPC replay window are lost because the node has no backfill RPC"))
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotWithoutReplayWindow_SubscribesLive(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialCursorWithoutReplayWindow_SubscribesLive(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 50
+	n.Subscription.InitialCursor = 50
 	inter := newFakeTransactionInteractor(newSubscription(1)) // GetFirstAvailableSlot returns nil
 	dispatcher := &fakeDispatcher{}
 	logger := &warnCapturingLogger{}
@@ -1031,10 +1031,10 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlot_InitialSlotWi
 	assert.True(t, logger.hasWarn("GRPC server has no replay window, slots after the start slot are not recovered"))
 	inter.mu.Lock()
 	defer inter.mu.Unlock()
-	assert.Equal(t, 1, inter.firstAvailableCalls, "the replay window is checked when an initial slot is configured")
+	assert.Equal(t, 1, inter.firstAvailableCalls, "the replay window is checked when an initial cursor is configured")
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlotNorInitialSlot_DoesNotCheckReplayWindow(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlotNorInitialCursor_DoesNotCheckReplayWindow(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
@@ -1046,21 +1046,21 @@ func TestSolanaGrpcTransactionSubscriber_Subscribe_NoPersistedSlotNorInitialSlot
 	assert.Zero(t, inter.firstAvailableCalls, "the stream starts live without asking for the replay window")
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_PersistedSlot_TakesPrecedenceOverInitialSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_PersistedSlot_TakesPrecedenceOverInitialCursor(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 120
+	n.Subscription.InitialCursor = 120
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	dispatcher := &fakeDispatcher{}
 	s := newTestGrpcSubscriber(n, inter, dispatcher, singleFilter(n), NewSolanaStartSlotCalculator(n, &fakeBlockInteractor{slot: 1000}, &fakeLatestBlockStore{latestSlot: 150}), &fakeBlockInteractor{slot: 1000}, retry.NewCustomRetryer(), retryConfiguration(1))
 
-	assert.Equal(t, slotPtr(150), subscribeOnce(t, s, inter), "the initial slot only applies when no slot was persisted")
+	assert.Equal(t, slotPtr(150), subscribeOnce(t, s, inter), "the initial cursor only applies when no slot was persisted")
 	assert.Empty(t, dispatcher.dispatched())
 }
 
-func TestSolanaGrpcTransactionSubscriber_Subscribe_PersistedSlotBeforeReplayWindow_BackfillsFromPersistedSlotNotInitialSlot(t *testing.T) {
+func TestSolanaGrpcTransactionSubscriber_Subscribe_PersistedSlotBeforeReplayWindow_BackfillsFromPersistedSlotNotInitialCursor(t *testing.T) {
 	n := newGrpcNodeWithBackfill(t)
-	n.Subscription.InitialSlot = 10
+	n.Subscription.InitialCursor = 10
 	inter := newFakeTransactionInteractor(newSubscription(1))
 	inter.firstAvailable = []*uint64{slotPtr(100)}
 	store := &fakeLatestBlockStore{latestSlot: 97}

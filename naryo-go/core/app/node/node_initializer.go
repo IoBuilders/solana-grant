@@ -146,6 +146,8 @@ func (i *DefaultNodeInitializer) initializeNode(ctx context.Context, n *node.Nod
 	switch n.Type {
 	case node.TypeSolana:
 		return i.initializeSolanaNode(n, dispatcher, client, contractHelper, triggerRetry)
+	case node.TypeEvm:
+		fallthrough // TODO implement evm node initialization
 	default:
 		return nil, fmt.Errorf("unsupported node type: %s", n.Type)
 	}
@@ -269,6 +271,7 @@ func (i *DefaultNodeInitializer) addSolanaNodeSpecificTriggers(
 		i.filterConfigManager,
 		nodeInteractor,
 		i.cache,
+		i.transactionManager,
 	), asyncProcessing)
 }
 

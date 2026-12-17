@@ -3,6 +3,7 @@
 package filter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -104,14 +105,14 @@ func TestTransactionFilter_Matches(t *testing.T) {
 		assert.False(t, f.Matches(tx))
 	})
 
-	t.Run("ToAddress_NeverMatches", func(t *testing.T) {
-		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeToAddress, []string{"sig-123"}, nil)
+	t.Run("ToAddress_NonEvmTransaction_NeverMatches", func(t *testing.T) {
+		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeToAddress, []string{"acc-1"}, nil)
 		require.NoError(t, err)
 		assert.False(t, f.Matches(tx))
 	})
 
-	t.Run("FromAddress_NeverMatches", func(t *testing.T) {
-		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeFromAddress, []string{"sig-123"}, nil)
+	t.Run("FromAddress_NonEvmTransaction_NeverMatches", func(t *testing.T) {
+		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeFromAddress, []string{"acc-1"}, nil)
 		require.NoError(t, err)
 		assert.False(t, f.Matches(tx))
 	})
@@ -174,3 +175,54 @@ type stubBlockTransaction struct{}
 
 func (stubBlockTransaction) Id() string     { return "sig-123" }
 func (stubBlockTransaction) HasError() bool { return false }
+
+func TestTransactionFilter_Matches_EvmAddresses(t *testing.T) {
+	const (
+		from = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
+		to   = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
+	)
+	id := uuid.New()
+	nodeID := uuid.New()
+	name, err := NewName("test-filter")
+	require.NoError(t, err)
+
+	newEvmTx := func(t *testing.T, to *string) event.EvmTransaction {
+		t.Helper()
+		tx, err := event.NewEvmTransaction(nodeID, "0xb1", 10, 0, nil, from, to, 0, nil, nil, nil, "0xh1", nil, 0, 0, 0, nil, "", nil, nil)
+		require.NoError(t, err)
+		return tx
+	}
+	toAddress := to
+	tx := newEvmTx(t, &toAddress)
+
+	tests := map[string]struct {
+		identifierType IdentifierType
+		value          []string
+		tx             event.EvmTransaction
+		want           bool
+	}{
+		"FromAddress_Matches":         {identifierType: IdentifierTypeFromAddress, value: []string{from}, tx: tx, want: true},
+		"FromAddress_MatchesAnyEntry": {identifierType: IdentifierTypeFromAddress, value: []string{to, from}, tx: tx, want: true},
+		"FromAddress_IgnoresCase":     {identifierType: IdentifierTypeFromAddress, value: []string{strings.ToLower(from)}, tx: tx, want: true},
+		"FromAddress_NoMatch":         {identifierType: IdentifierTypeFromAddress, value: []string{to}, tx: tx, want: false},
+		"ToAddress_Matches":           {identifierType: IdentifierTypeToAddress, value: []string{to}, tx: tx, want: true},
+		"ToAddress_MatchesAnyEntry":   {identifierType: IdentifierTypeToAddress, value: []string{from, to}, tx: tx, want: true},
+		"ToAddress_IgnoresCase":       {identifierType: IdentifierTypeToAddress, value: []string{strings.ToUpper(to)}, tx: tx, want: true},
+		"ToAddress_NoMatch":           {identifierType: IdentifierTypeToAddress, value: []string{from}, tx: tx, want: false},
+		// A contract creation has no recipient
+		"ToAddress_ContractCreation_NeverMatches": {identifierType: IdentifierTypeToAddress, value: []string{to}, tx: newEvmTx(t, nil), want: false},
+	}
+	for testName, tc := range tests {
+		t.Run(testName, func(t *testing.T) {
+			f, err := NewTransactionFilter(id, name, nodeID, tc.identifierType, tc.value, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.Matches(tc.tx))
+		})
+	}
+
+	t.Run("StatusMismatch_NeverMatches", func(t *testing.T) {
+		f, err := NewTransactionFilter(id, name, nodeID, IdentifierTypeFromAddress, []string{from}, []TransactionStatus{TransactionStatusFailed})
+		require.NoError(t, err)
+		assert.False(t, f.Matches(tx))
+	})
+}

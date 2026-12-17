@@ -76,7 +76,12 @@ func (t *SlotProcessorPermanentTrigger) Process(ctx context.Context, e event.Eve
 		return fmt.Errorf("slot processor trigger: failed to get block for slot %d: %w", slotEvent.Slot(), err)
 	}
 
-	blockEvent, err := toSolanaBlockEvent(slotEvent.NodeID(), b)
+	solanaBlock, ok := b.(*block.SolanaBlock)
+	if !ok || solanaBlock == nil {
+		return fmt.Errorf("slot processor trigger: unexpected block type %T for slot %d", b, slotEvent.Slot())
+	}
+
+	blockEvent, err := toSolanaBlockEvent(slotEvent.NodeID(), solanaBlock)
 	if err != nil {
 		return fmt.Errorf("slot processor trigger: failed to build block event for slot %d: %w", slotEvent.Slot(), err)
 	}

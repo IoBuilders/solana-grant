@@ -64,11 +64,11 @@ func (r *solanaGrpcGapRecovery) resolveStreamStart(ctx context.Context) (streamS
 		}
 		startSlot := latestSlot
 		if latestSlot == 0 {
-			if r.n.Subscription.InitialSlot == 0 {
-				logging.InfoWithCtx(ctx, "No persisted slot or initial slot configuration, subscribing from the current slot", "node", r.n.Name)
+			if r.n.Subscription.InitialCursor == 0 {
+				logging.InfoWithCtx(ctx, "No persisted slot or initial cursor configuration, subscribing from the current slot", "node", r.n.Name)
 				return streamStart{filtersMayHaveChanged: backfilledUntil > 0}, nil
 			}
-			startSlot = r.n.Subscription.InitialSlot
+			startSlot = r.n.Subscription.InitialCursor
 		}
 		first, err := firstAvailableSlot(ctx, r.interactor)
 		if err != nil {

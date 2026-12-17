@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 func TestNewDynamicAnchorSpecification(t *testing.T) {
@@ -16,13 +17,14 @@ func TestNewDynamicAnchorSpecification(t *testing.T) {
 	require.NoError(t, err)
 	amount, err := NewUintParameterDefinition(1, 64)
 	require.NoError(t, err)
-	definitions := []ParameterDefinition{publicKey, amount}
+	definitions := []filter.ParameterDefinition{publicKey, amount}
 	zero, negative, onAmount := 0, -1, 1
 
 	t.Run("Valid", func(t *testing.T) {
 		template, err := NewDynamicAnchorSpecification(AnchorSourceEmitCPI, &zero, &zero, "Issued", definitions)
 		require.NoError(t, err)
 		assert.Equal(t, StrategyAnchor, template.Strategy())
+		assert.False(t, template.SupportsGlobalScope())
 		assert.Equal(t, "Issued", template.EventName())
 		assert.Equal(t, &zero, template.AddressPosition())
 	})
@@ -69,7 +71,7 @@ func TestDynamicAnchorSpecification_Build_PositionsAreIndependent(t *testing.T) 
 	require.NoError(t, err)
 	second, err := NewPublicKeyParameterDefinition(1)
 	require.NoError(t, err)
-	definitions := []ParameterDefinition{first, second}
+	definitions := []filter.ParameterDefinition{first, second}
 	parentPosition, ownPosition := 5, 1
 	address := "SomeMint"
 
@@ -103,7 +105,7 @@ func TestDynamicAnchorSpecification_Build_PositionsAreIndependent(t *testing.T) 
 func TestDynamicAnchorSpecification_Build(t *testing.T) {
 	publicKey, err := NewPublicKeyParameterDefinition(0)
 	require.NoError(t, err)
-	definitions := []ParameterDefinition{publicKey}
+	definitions := []filter.ParameterDefinition{publicKey}
 	zero := 0
 	template, err := NewDynamicAnchorSpecification(AnchorSourceEmitCPI, &zero, &zero, "Issued", definitions)
 	require.NoError(t, err)

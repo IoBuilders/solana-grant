@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/configurationmanager"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/db"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/app/interactor"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/block"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/common"
@@ -25,7 +26,10 @@ import (
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/store"
 )
 
-const dynamicMintAddress = "So11111111111111111111111111111111111111112"
+const (
+	dynamicMintAddress  = "So11111111111111111111111111111111111111112"
+	tokenProgramAddress = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+)
 
 // fakeFilterStore is a hand-written test double for store.FilterStore that
 // records every saved filter and every SaveAll call, failing with err when
@@ -67,8 +71,9 @@ func intPtr(i int) *int { return &i }
 func mustDynamicFilters(t *testing.T) []filter.DynamicFilter {
 	t.Helper()
 	spec, err := solana.NewDynamicSplNativeSpecification(solana.SplInstructionMintTo, intPtr(0))
+	tokenProgram := tokenProgramAddress
 	require.NoError(t, err)
-	eventTemplate, err := filter.NewDynamicEventFilter("mints", filter.ScopeGlobal, nil, spec)
+	eventTemplate, err := filter.NewDynamicEventFilter("mints", filter.ScopeContract, &tokenProgram, nil, spec)
 	require.NoError(t, err)
 	transactionTemplate, err := filter.NewDynamicTransactionFilter(
 		"failed-mints", filter.IdentifierTypeAddresses, []int{0}, []filter.TransactionStatus{filter.TransactionStatusFailed},
@@ -80,8 +85,9 @@ func mustDynamicFilters(t *testing.T) []filter.DynamicFilter {
 func mustParentFilter(t *testing.T, nodeID uuid.UUID, dynamicFilters []filter.DynamicFilter) *filter.EventFilter {
 	t.Helper()
 	spec, err := solana.NewSplNativeSpecification(solana.SplInstructionInitializeMint, nil)
+	tokenProgram := tokenProgramAddress
 	require.NoError(t, err)
-	f, err := filter.NewEventFilter(uuid.New(), "factory", nodeID, filter.ScopeGlobal, nil, spec, nil, dynamicFilters)
+	f, err := filter.NewEventFilter(uuid.New(), "factory", nodeID, filter.ScopeContract, &tokenProgram, spec, nil, dynamicFilters)
 	require.NoError(t, err)
 	return f
 }
@@ -150,6 +156,57 @@ func (c *fakeCache) Delete(_ context.Context, key string) error {
 	return c.deleteErr
 }
 
+// fakeTransaction is a hand-written test double for db.Transaction: a
+// successful Commit runs the AfterCommit callbacks, Rollback discards them.
+type fakeTransaction struct {
+	afterCommit []func()
+}
+
+func (t *fakeTransaction) Commit() error {
+	for _, fn := range t.afterCommit {
+		fn()
+	}
+	t.afterCommit = nil
+	return nil
+}
+
+func (t *fakeTransaction) Rollback() error {
+	t.afterCommit = nil
+	return nil
+}
+
+func (t *fakeTransaction) AfterCommit(fn func()) { t.afterCommit = append(t.afterCommit, fn) }
+
+type fakeTxCtxKey struct{}
+
+// fakeTransactionManager is a hand-written test double for
+// db.TransactionManager that reads the transaction a test put in the context
+// with withFakeTransaction.
+type fakeTransactionManager struct{}
+
+func (fakeTransactionManager) WithTransactionValue(parent context.Context) (context.Context, error) {
+	return parent, nil
+}
+
+func (fakeTransactionManager) WithNewTransactionValue(parent context.Context) (context.Context, error) {
+	return parent, nil
+}
+
+func (fakeTransactionManager) TransactionValue(ctx context.Context) db.Transaction {
+	if tx, ok := ctx.Value(fakeTxCtxKey{}).(*fakeTransaction); ok {
+		return tx
+	}
+	return nil
+}
+
+func (m fakeTransactionManager) HasTransactionValue(ctx context.Context) bool {
+	return m.TransactionValue(ctx) != nil
+}
+
+func withFakeTransaction(ctx context.Context, tx *fakeTransaction) context.Context {
+	return context.WithValue(ctx, fakeTxCtxKey{}, tx)
+}
+
 func newDynamicFilterTrigger(filterStore *fakeFilterStore, manager *stubFilterConfigurationManager) *DynamicFilterPermanentTrigger[event.SolanaContractEvent] {
 	return newDynamicFilterTriggerWithInteractor(filterStore, manager, stubInteractor{interactorType: interactor.TypeBlock})
 }
@@ -168,7 +225,7 @@ func newDynamicFilterTriggerWithCache(
 	nodeInteractor interactor.Interactor,
 	filterCache *fakeCache,
 ) *DynamicFilterPermanentTrigger[event.SolanaContractEvent] {
-	return NewDynamicFilterPermanentTrigger[event.SolanaContractEvent](filterStore, manager, nodeInteractor, filterCache)
+	return NewDynamicFilterPermanentTrigger[event.SolanaContractEvent](filterStore, manager, nodeInteractor, filterCache, fakeTransactionManager{})
 }
 
 func TestDynamicFilterPermanentTrigger_Supports(t *testing.T) {
@@ -185,7 +242,7 @@ func TestDynamicFilterPermanentTrigger_Process_BuildsFilterWithLiteralContractAd
 	issuedSpec, err := solana.NewDynamicAnchorSpecification(solana.AnchorSourceEmitCPI, intPtr(0), nil, "Issued", nil)
 	require.NoError(t, err)
 	program := mintProgram
-	template, err := filter.NewDynamicEventFilter("issued", filter.ScopeContract, &program, issuedSpec)
+	template, err := filter.NewDynamicEventFilter("issued", filter.ScopeContract, &program, nil, issuedSpec)
 	require.NoError(t, err)
 	parent := mustParentFilter(t, nodeID, []filter.DynamicFilter{template})
 	filterStore := &fakeFilterStore{}
@@ -362,7 +419,7 @@ func TestDynamicFilterPermanentTrigger_Process_UpdatesSubscriptionWithAllNodeAdd
 
 	require.NoError(t, err)
 	require.Len(t, txInteractor.updates, 1)
-	assert.Equal(t, []string{"B111111111111111111111111111111111111111111", dynamicMintAddress}, txInteractor.updates[0])
+	assert.Equal(t, []string{"B111111111111111111111111111111111111111111", dynamicMintAddress, tokenProgramAddress}, txInteractor.updates[0])
 }
 
 // Reprocessing an event builds filters whose addresses are already watched,
@@ -548,6 +605,72 @@ func TestDynamicFilterPermanentTrigger_Process_EvictError_ReturnsError(t *testin
 	require.ErrorIs(t, err, evictErr)
 	assert.Len(t, filterStore.saved, 2)
 	assert.Empty(t, txInteractor.updates)
+}
+
+// With a transaction in the context, the saved filters are only visible once
+// it commits: evicting earlier would let a reload outside the transaction
+// cache the list without them. The eviction waits for the commit.
+func TestDynamicFilterPermanentTrigger_Process_WithTransaction_EvictsOnlyAfterCommit(t *testing.T) {
+	nodeID := uuid.New()
+	parent := mustParentFilter(t, nodeID, mustDynamicFilters(t))
+	filterCache := &fakeCache{}
+	tx := &fakeTransaction{}
+	trigger := newDynamicFilterTriggerWithCache(
+		&fakeFilterStore{},
+		&stubFilterConfigurationManager{filters: []filter.Filter{parent}},
+		stubInteractor{interactorType: interactor.TypeBlock},
+		filterCache,
+	)
+
+	err := trigger.Process(withFakeTransaction(context.Background(), tx), mustFactoryEvent(t, nodeID, parent.ID()))
+
+	require.NoError(t, err)
+	assert.Empty(t, filterCache.deleted, "the cache must not be evicted before the commit")
+	require.NoError(t, tx.Commit())
+	assert.Equal(t, []string{configurationmanager.CacheKey}, filterCache.deleted)
+}
+
+func TestDynamicFilterPermanentTrigger_Process_WithTransaction_RollbackDoesNotEvict(t *testing.T) {
+	nodeID := uuid.New()
+	parent := mustParentFilter(t, nodeID, mustDynamicFilters(t))
+	filterCache := &fakeCache{}
+	tx := &fakeTransaction{}
+	trigger := newDynamicFilterTriggerWithCache(
+		&fakeFilterStore{},
+		&stubFilterConfigurationManager{filters: []filter.Filter{parent}},
+		stubInteractor{interactorType: interactor.TypeBlock},
+		filterCache,
+	)
+
+	err := trigger.Process(withFakeTransaction(context.Background(), tx), mustFactoryEvent(t, nodeID, parent.ID()))
+
+	require.NoError(t, err)
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, tx.Commit())
+	assert.Empty(t, filterCache.deleted)
+}
+
+// Once the transaction has committed, a failing eviction can't undo it: it is
+// logged, and Process, which already returned, has updated the subscription.
+func TestDynamicFilterPermanentTrigger_Process_WithTransaction_EvictErrorIsNotReturned(t *testing.T) {
+	nodeID := uuid.New()
+	parent := mustParentFilter(t, nodeID, mustDynamicFilters(t))
+	txInteractor := &fakeTransactionInteractor{}
+	filterCache := &fakeCache{deleteErr: errors.New("cache unavailable")}
+	tx := &fakeTransaction{}
+	trigger := newDynamicFilterTriggerWithCache(
+		&fakeFilterStore{},
+		&stubFilterConfigurationManager{filters: []filter.Filter{parent}},
+		txInteractor,
+		filterCache,
+	)
+
+	err := trigger.Process(withFakeTransaction(context.Background(), tx), mustFactoryEvent(t, nodeID, parent.ID()))
+
+	require.NoError(t, err)
+	assert.Len(t, txInteractor.updates, 1)
+	require.NoError(t, tx.Commit())
+	assert.Equal(t, []string{configurationmanager.CacheKey}, filterCache.deleted)
 }
 
 func TestDynamicFilterPermanentTrigger_Process_NoEvictionWhenNothingSaved(t *testing.T) {

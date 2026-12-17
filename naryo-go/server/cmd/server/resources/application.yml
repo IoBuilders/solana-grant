@@ -48,8 +48,23 @@ naryo:
         #       matchAll: true
       subscription:
         method: "POLL"
-        initialSlot: 0
+        initialCursor: 0
         interval: 1s
+        # Optional (default false). Process events in the background from the
+        # event store instead of inline; requires eventStore and janitor below.
+        # See docs/concepts.md#processing-modes.
+        # asyncProcessing: true
+      # Async processing only. How often the event store is polled for pending
+      # event consumers, and how many are claimed per poll.
+      # eventStore:
+      #   interval: 1s
+      #   batchSize: 100
+      # Async processing only. How often to look for consumers stuck in
+      # PROCESSING (e.g. after a crash), and how long before one counts as
+      # stuck and is reset to PENDING.
+      # janitor:
+      #   interval: 1m
+      #   threshold: 5m
 
   # Optional. Per-program Anchor Custom(u32) error code -> name tables, used
   # as a decode-time fallback when a failed transaction's own log line is
@@ -97,17 +112,25 @@ naryo:
   # entry. Triggers: slotProcessor, transactionProcessor,
   # contractEventProcessor, eventStore, latestBlockStore, eventBroadcaster,
   # dynamicFilter.
-  retry:
-    triggers:
-      default:
-        # Attempts per event, the first one included. Once they run out the
-        # error is logged and the node moves on, skipping that event.
-        maxRetries: 5
-        initialDelay: 1s
-        maxDelay: 30s
-        multiplier: 2.0
-      # eventStore:
-      #   maxRetries: 10
+  # Only nodes with subscription.asyncProcessing: true use these policies.
+  # A synchronous node runs its triggers once per delivery: a failing trigger
+  # fails the dispatch, and the node's subscriber retries the same slot or
+  # transaction (with connection.retry) until it succeeds. No event is skipped
+  # in either mode. See docs/concepts.md#processing-modes.
+  # The default values below are the built-in ones; eventStore is an example
+  # of a per-trigger override.
+  # retry:
+  #   triggers:
+  #     default:
+  #       # Attempts per event, the first one included. Once they run out, that
+  #       # trigger's consumer of the event is marked FAILED in the event store,
+  #       # where it stays until it's reset to PENDING by hand.
+  #       maxRetries: 5
+  #       initialDelay: 1s
+  #       maxDelay: 30s
+  #       multiplier: 2.0
+  #     eventStore:
+  #       maxRetries: 10
 
   database:
     url: "${DATABASE_URL:postgres://postgres:postgres@localhost:5432/naryo?sslmode=disable}"

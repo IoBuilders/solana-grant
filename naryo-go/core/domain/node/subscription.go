@@ -131,15 +131,15 @@ func (GrpcTransactionSubscriptionMethodConfiguration) Method() SubscriptionMetho
 }
 
 // SubscriptionConfiguration describes how a Node ingests data,
-// starting from InitialSlot.
+// starting from InitialCursor.
 type SubscriptionConfiguration struct {
 	MethodConfiguration SubscriptionMethodConfiguration
-	InitialSlot         uint64
+	InitialCursor       uint64 // Slot in Solana and block in EVM
 	FinalSlot           *uint64
 	AsyncProcessing     bool
 }
 
-func NewSubscriptionConfiguration(methodConfiguration SubscriptionMethodConfiguration, initialSlot uint64, asyncProcessing bool) (SubscriptionConfiguration, error) {
+func NewSubscriptionConfiguration(methodConfiguration SubscriptionMethodConfiguration, initialCursor uint64, asyncProcessing bool) (SubscriptionConfiguration, error) {
 	if methodConfiguration == nil {
 		return SubscriptionConfiguration{}, domainerrors.NewEmptyFieldError(
 			"MethodConfiguration", "SubscriptionConfiguration",
@@ -147,7 +147,7 @@ func NewSubscriptionConfiguration(methodConfiguration SubscriptionMethodConfigur
 	}
 	return SubscriptionConfiguration{
 		MethodConfiguration: methodConfiguration,
-		InitialSlot:         initialSlot,
+		InitialCursor:       initialCursor,
 		AsyncProcessing:     asyncProcessing,
 	}, nil
 }

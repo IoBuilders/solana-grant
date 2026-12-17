@@ -632,7 +632,7 @@ func TestSplNativeDecoder_Decode_PerInstruction(t *testing.T) {
 			payload:  append(le16(1), le16(3)...),
 			verify: func(t *testing.T, params []parameter.ContractEventParameter) {
 				require.Len(t, params, 6)
-				arr, ok := params[4].(parameter.SolanaArrayParameter)
+				arr, ok := params[4].(parameter.ArrayParameter)
 				require.True(t, ok)
 				elements := arr.Value().([]parameter.ContractEventParameter)
 				require.Len(t, elements, 2)
@@ -680,7 +680,7 @@ func TestSplNativeDecoder_Decode_PerInstruction(t *testing.T) {
 			payload:  le16(5),
 			verify: func(t *testing.T, params []parameter.ContractEventParameter) {
 				require.Len(t, params, 2)
-				arr, ok := params[1].(parameter.SolanaArrayParameter)
+				arr, ok := params[1].(parameter.ArrayParameter)
 				require.True(t, ok)
 				elements := arr.Value().([]parameter.ContractEventParameter)
 				require.Len(t, elements, 1)

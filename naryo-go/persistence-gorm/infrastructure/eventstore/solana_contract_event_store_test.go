@@ -23,7 +23,7 @@ import (
 func newSolanaContractEvent(t *testing.T, opts ...func(*solanaContractEventFixture)) event.SolanaContractEvent {
 	t.Helper()
 
-	param, err := parameter.NewSolanaStringParameter(0, "value")
+	param, err := parameter.NewStringParameter(0, "value")
 	require.NoError(t, err)
 
 	f := solanaContractEventFixture{
@@ -109,7 +109,7 @@ func TestSolanaContractEventStore_Save(t *testing.T) {
 	})
 
 	t.Run("StoresNULAsEscapedJSON", func(t *testing.T) {
-		param, err := parameter.NewSolanaStringParameter(0, "NUL\x00Token")
+		param, err := parameter.NewStringParameter(0, "NUL\x00Token")
 		require.NoError(t, err)
 		s, mock := newMockedContractStore(t)
 		mock.ExpectBegin()

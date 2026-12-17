@@ -560,6 +560,7 @@ type stubSpecification struct{}
 
 func (stubSpecification) Strategy() filter.Strategy        { return "STUB" }
 func (stubSpecification) EventName() string                { return "stub-event" }
+func (stubSpecification) SupportsGlobalScope() bool        { return true }
 func (stubSpecification) Matches(event.ContractEvent) bool { return false }
 func (stubSpecification) Addresses() []string {
 	return nil

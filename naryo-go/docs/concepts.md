@@ -19,9 +19,13 @@ Each node also has a **subscription method**: how new on-chain data reaches nary
   500,000), so a node that is far behind catches up over several polls. It doesn't support the
   `UNCONFIRMED` commitment, since `getBlock` and `getBlocks` need at least `confirmed`.
 - **`GRPC`**: naryo-go streams individual transactions from a Yellowstone gRPC endpoint, filtered
-  server-side to the addresses in the node's filters. It needs an API token and a buffer size, and
-  starts at the current tip of the chain. See
+  server-side to the addresses in the node's filters. It needs an API token and a buffer size. On
+  its first run it starts at `subscription.initialCursor`, or at the current tip of the chain when
+  that's unset; afterwards it resumes from the last processed slot. See
   [`interactor-helius-sdk` configuration](../interactor-helius-sdk/configuration.md).
+  Not losing events across restarts and reconnections requires a gRPC server with a replay window;
+  a `backfillRpc` alone isn't enough (see
+  [Backfill RPC](../interactor-helius-sdk/configuration.md#backfill-rpc)).
 
 ## Filter
 
@@ -43,6 +47,10 @@ filter matches a contract event, naryo-go builds a new event or transaction filt
 template, taking its addresses from the event's parameters (by 0-based parameter position), and
 saves it to the database. An event template of `CONTRACT` scope names the program it targets
 with a fixed `contractAddress`, which it must set; one of `GLOBAL` scope must not.
+
+`GLOBAL` scope is not supported by the `ANCHOR` and `SPL_NATIVE` strategies, on event filters
+and event templates alike: those filters must use `CONTRACT` scope and name the program they
+target.
 
 By default an `ANCHOR` filter's `accountAddress` restricts matches to instructions that list that
 account. That doesn't work for events emitted with `emit_cpi!`: the inner instruction carrying the
@@ -118,6 +126,65 @@ At runtime, naryo-go:
 For configuration details see
 [`examples/quickstart/application.yaml`](../examples/quickstart/application.yaml).
 
+### Processing modes
+
+Each step of the pipeline (slot processing, filtering and decoding, storing, broadcasting, dynamic
+filters) is a trigger, and every dispatched event is first saved to the **event store**: the event
+itself, plus one **consumer** per trigger that has to process it. A consumer is `PENDING`,
+`PROCESSING`, `SUCCEEDED` or `FAILED`. How consumers are run is chosen per node with
+`subscription.asyncProcessing`.
+
+**Synchronous (`asyncProcessing: false`, the default).** The dispatcher runs the event's consumers
+right away, one after the other. Each runs in the same database transaction as marking it
+`SUCCEEDED`: a new one, or the caller's when the event was dispatched from inside another
+trigger. A trigger that dispatches further events (the slot processor dispatching a block, the
+contract event processor dispatching contract events) runs them inline too. So a slot or
+transaction is fully processed, in order, before the next one starts.
+
+- `retry.triggers` isn't used: each trigger runs once per delivery.
+- If a trigger fails, the dispatch fails and the error goes back to the node's subscriber, which
+  retries with `connection.retry`, without limit: a `POLL` node re-reads the same slot range, and a
+  `GRPC` node resubscribes from its last checkpoint, which needs a gRPC server with a replay window
+  (see [Backfill RPC](../interactor-helius-sdk/configuration.md#backfill-rpc)). On redelivery the
+  event is found in the event store and the consumers that already `SUCCEEDED` are skipped, so
+  only the failed trigger and those after it run again.
+- No event is skipped: the node stays on the failing event until it succeeds.
+
+**Asynchronous (`asyncProcessing: true`).** The dispatcher only saves the event and its `PENDING`
+consumers, and returns: the subscriber moves on straight away. Two background workers do the
+rest:
+
+- **Event store worker** (`eventStore`). Every `interval`, it claims up to `batchSize` `PENDING`
+  consumers, oldest first, marks them `PROCESSING`, and runs each one's trigger in its own
+  goroutine. Claiming skips locked rows, so several instances can share the same database. Each
+  trigger is retried with its `retry.triggers` policy, and stopped after `executionTimeout` if one
+  is set. A trigger that succeeds marks its consumer `SUCCEEDED`. One that runs out of retries,
+  or panics, marks it `FAILED`, records the error on it, logs it, and increments the
+  [`naryo.failures`](observability.md#naryofailures) metric.
+- **Janitor** (`janitor`). Every `interval`, it resets to `PENDING` the consumers that have been
+  `PROCESSING` for longer than `threshold`, e.g. because the instance stopped mid-run, so the event
+  store worker picks them up again.
+
+`FAILED` is final: neither worker picks a `FAILED` consumer up again, so it stays in the event
+store until it's reset to `PENDING` by hand. A consumer failing doesn't affect the event's other
+consumers, nor any other event. Consumers run concurrently, so events aren't processed in order.
+Both `eventStore` and `janitor` are required when `asyncProcessing` is `true`, and a node without
+them is rejected at startup:
+
+```yaml
+nodes:
+  - # ...
+    subscription:
+      # ...
+      asyncProcessing: true
+    eventStore:
+      interval: 1s   # > 0
+      batchSize: 100 # > 0
+    janitor:
+      interval: 1m   # > 0
+      threshold: 5m  # > 0
+```
+
 ### Retries
 
 naryo-go retries at two levels, both with exponential backoff:
@@ -133,9 +200,11 @@ naryo-go retries at two levels, both with exponential backoff:
   every trigger, and an entry named after a trigger (`slotProcessor`, `transactionProcessor`,
   `contractEventProcessor`, `eventStore`, `latestBlockStore`, `eventBroadcaster`, `dynamicFilter`)
   overrides it for that trigger. Each level sets only the keys it overrides; the built-in values are
-  `maxRetries: 5`, `initialDelay: 1s`, `maxDelay: 30s` and `multiplier: 2.0`. A trigger that runs
-  out of retries logs the error and the node moves on, skipping that event. Events are processed
-  in order, so while a trigger is retrying, the node processes nothing else.
+  `maxRetries: 5`, `initialDelay: 1s`, `maxDelay: 30s` and `multiplier: 2.0`. These policies
+  apply only to nodes with `subscription.asyncProcessing: true`: a trigger that runs out of
+  retries marks its consumer of the event `FAILED` in the event store. A synchronous node doesn't
+  retry triggers: a failing trigger fails the dispatch, and the subscriber's own retry delivers the
+  event again. See [Processing modes](#processing-modes).
 
 A trigger's `maxRetries` is the number of attempts, the first one included, so `maxRetries: 3`
 means up to 3 attempts. It must be at least `1`, and both delays at least `1s`; anything else is

@@ -20,4 +20,9 @@ type Specification interface {
 	// Matches reports whether e satisfies this specification (event name and
 	// parameters, for strategies that support name/parameter matching).
 	Matches(e event.ContractEvent) bool
+
+	// SupportsGlobalScope reports whether a Filter using this specification
+	// may have GLOBAL scope, i.e. match every program ingested from the Node
+	// rather than a single one. EventFilter rejects GLOBAL scope otherwise.
+	SupportsGlobalScope() bool
 }

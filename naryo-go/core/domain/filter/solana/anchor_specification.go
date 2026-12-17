@@ -1,7 +1,6 @@
 package solana
 
 import (
-	"sort"
 	"strconv"
 	"strings"
 
@@ -33,7 +32,7 @@ type AnchorSpecification struct {
 	// emitted it. It must name a PUBLIC_KEY or STRING parameter, and it
 	// requires AccountAddress: without an address it would restrict nothing.
 	AddressParameterPosition *int
-	Parameters               []ParameterDefinition
+	Parameters               []filter.ParameterDefinition
 
 	eventName string
 }
@@ -43,7 +42,7 @@ func NewAnchorSpecification(
 	accountAddress *string,
 	addressParameterPosition *int,
 	eventName string,
-	parameters []ParameterDefinition,
+	parameters []filter.ParameterDefinition,
 ) (AnchorSpecification, error) {
 	if !source.IsValid() {
 		return AnchorSpecification{}, domainerrors.NewInvalidFieldError(
@@ -56,7 +55,7 @@ func NewAnchorSpecification(
 	if strings.TrimSpace(eventName) == "" {
 		return AnchorSpecification{}, domainerrors.NewEmptyFieldError("EventName", "AnchorSpecification")
 	}
-	if err := validateNoDuplicatePositions(parameters, "AnchorSpecification"); err != nil {
+	if err := filter.ValidateNoDuplicatePositions(parameters, "AnchorSpecification"); err != nil {
 		return AnchorSpecification{}, err
 	}
 	if addressParameterPosition != nil && accountAddress == nil {
@@ -80,7 +79,7 @@ func NewAnchorSpecification(
 // negative and names a parameter definition able to carry an address:
 // anything else could never match, so it is rejected up front instead of
 // silently dropping every event.
-func validateAddressParameterPosition(position *int, parameters []ParameterDefinition) error {
+func validateAddressParameterPosition(position *int, parameters []filter.ParameterDefinition) error {
 	if position == nil {
 		return nil
 	}
@@ -109,6 +108,13 @@ func (s AnchorSpecification) Strategy() filter.Strategy {
 	return StrategyAnchor
 }
 
+// SupportsGlobalScope reports whether a filter using this specification may
+// have GLOBAL scope. An Anchor filter targets a single program's discriminators, so it must be
+// scoped to that program: GLOBAL scope is not supported.
+func (s AnchorSpecification) SupportsGlobalScope() bool {
+	return false
+}
+
 func (s AnchorSpecification) EventName() string {
 	return s.eventName
 }
@@ -122,7 +128,7 @@ func (s AnchorSpecification) Matches(e event.ContractEvent) bool {
 	if s.eventName != e.EventName() {
 		return false
 	}
-	return parametersMatch(s.Parameters, e.Parameters())
+	return filter.ParametersMatch(s.Parameters, e.Parameters())
 }
 
 func (s AnchorSpecification) Addresses() []string {
@@ -130,27 +136,6 @@ func (s AnchorSpecification) Addresses() []string {
 		return []string{*s.AccountAddress}
 	}
 	return nil
-}
-
-func parametersMatch(defs []ParameterDefinition, params []parameter.ContractEventParameter) bool {
-	if len(defs) != len(params) {
-		return false
-	}
-
-	sortedDefs := make([]ParameterDefinition, len(defs))
-	copy(sortedDefs, defs)
-	sort.Slice(sortedDefs, func(i, j int) bool { return sortedDefs[i].Position() < sortedDefs[j].Position() })
-
-	sortedParams := make([]parameter.ContractEventParameter, len(params))
-	copy(sortedParams, params)
-	sort.Slice(sortedParams, func(i, j int) bool { return sortedParams[i].Position() < sortedParams[j].Position() })
-
-	for i := range sortedDefs {
-		if sortedDefs[i].Type() != sortedParams[i].Type() {
-			return false
-		}
-	}
-	return true
 }
 
 var _ filter.Specification = AnchorSpecification{}

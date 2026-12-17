@@ -22,7 +22,7 @@ type DynamicAnchorSpecification struct {
 	Source                   AnchorSource
 	AccountAddressPosition   *int
 	AddressParameterPosition *int
-	Parameters               []ParameterDefinition
+	Parameters               []filter.ParameterDefinition
 	eventName                string
 }
 
@@ -31,7 +31,7 @@ func NewDynamicAnchorSpecification(
 	accountAddressPosition *int,
 	addressParameterPosition *int,
 	eventName string,
-	parameters []ParameterDefinition,
+	parameters []filter.ParameterDefinition,
 ) (DynamicAnchorSpecification, error) {
 	if !source.IsValid() {
 		return DynamicAnchorSpecification{}, domainerrors.NewInvalidFieldError(
@@ -46,7 +46,7 @@ func NewDynamicAnchorSpecification(
 	if strings.TrimSpace(eventName) == "" {
 		return DynamicAnchorSpecification{}, domainerrors.NewEmptyFieldError("EventName", "DynamicAnchorSpecification")
 	}
-	if err := validateNoDuplicatePositions(parameters, "DynamicAnchorSpecification"); err != nil {
+	if err := filter.ValidateNoDuplicatePositions(parameters, "DynamicAnchorSpecification"); err != nil {
 		return DynamicAnchorSpecification{}, err
 	}
 	if addressParameterPosition != nil && accountAddressPosition == nil {
@@ -68,6 +68,12 @@ func NewDynamicAnchorSpecification(
 
 func (s DynamicAnchorSpecification) Strategy() filter.Strategy {
 	return StrategyAnchor
+}
+
+// SupportsGlobalScope reports whether a filter using this specification may
+// have GLOBAL scope. GLOBAL scope is not supported, as for the AnchorSpecification it builds.
+func (s DynamicAnchorSpecification) SupportsGlobalScope() bool {
+	return false
 }
 
 // EventName returns the name of the Anchor event or instruction the built
@@ -94,7 +100,7 @@ func (s DynamicAnchorSpecification) Build(address *string) (filter.Specification
 		position := *s.AddressParameterPosition
 		addressParameterPosition = &position
 	}
-	parameters := make([]ParameterDefinition, len(s.Parameters))
+	parameters := make([]filter.ParameterDefinition, len(s.Parameters))
 	copy(parameters, s.Parameters)
 	specification, err := NewAnchorSpecification(
 		s.Source, accountAddress, addressParameterPosition, s.eventName, parameters,

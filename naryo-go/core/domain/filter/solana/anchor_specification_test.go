@@ -14,6 +14,7 @@ import (
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 )
 
 func ptr(s string) *string { return &s }
@@ -26,6 +27,7 @@ func TestNewAnchorSpecification(t *testing.T) {
 		spec, err := NewAnchorSpecification(AnchorSourceEmitCPI, accountAddress, nil, eventName, nil)
 		assert.NoError(t, err)
 		assert.Equal(t, StrategyAnchor, spec.Strategy())
+		assert.False(t, spec.SupportsGlobalScope())
 		assert.Equal(t, AnchorSourceEmitCPI, spec.Source)
 		assert.Equal(t, accountAddress, spec.AccountAddress)
 		assert.Equal(t, eventName, spec.EventName())
@@ -60,9 +62,9 @@ func TestNewAnchorSpecification(t *testing.T) {
 	t.Run("DuplicateParameterPosition", func(t *testing.T) {
 		uintDef, err := NewUintParameterDefinition(0, 64)
 		require.NoError(t, err)
-		stringDef, err := NewStringParameterDefinition(0)
+		stringDef, err := filter.NewStringParameterDefinition(0)
 		require.NoError(t, err)
-		defs := []ParameterDefinition{uintDef, stringDef}
+		defs := []filter.ParameterDefinition{uintDef, stringDef}
 		_, err = NewAnchorSpecification(AnchorSourceEmitCPI, accountAddress, nil, eventName, defs)
 		assert.ErrorIs(t, err, domainerrors.ErrValidation)
 	})
@@ -93,7 +95,7 @@ func TestAnchorSpecification_Matches(t *testing.T) {
 	require.NoError(t, err)
 	publicKeyDef, err := NewPublicKeyParameterDefinition(1)
 	require.NoError(t, err)
-	defs := []ParameterDefinition{uintDef, publicKeyDef}
+	defs := []filter.ParameterDefinition{uintDef, publicKeyDef}
 	spec, err := NewAnchorSpecification(AnchorSourceEmitCPI, ptr("SomeAccount"), nil, "Transfer", defs)
 	require.NoError(t, err)
 
@@ -113,7 +115,7 @@ func TestAnchorSpecification_Matches(t *testing.T) {
 	})
 
 	t.Run("ParameterTypeMismatch", func(t *testing.T) {
-		mismatched, err := parameter.NewSolanaStringParameter(1, "not-a-key")
+		mismatched, err := parameter.NewStringParameter(1, "not-a-key")
 		require.NoError(t, err)
 		e := stubContractEvent{eventName: "Transfer", parameters: []parameter.ContractEventParameter{amount, mismatched}}
 		assert.False(t, spec.Matches(e))
@@ -130,11 +132,11 @@ func TestAnchorSpecification_Matches(t *testing.T) {
 func TestNewAnchorSpecification_AddressParameterPosition(t *testing.T) {
 	publicKeyDef, err := NewPublicKeyParameterDefinition(0)
 	require.NoError(t, err)
-	stringDef, err := NewStringParameterDefinition(1)
+	stringDef, err := filter.NewStringParameterDefinition(1)
 	require.NoError(t, err)
 	uintDef, err := NewUintParameterDefinition(2, 64)
 	require.NoError(t, err)
-	defs := []ParameterDefinition{publicKeyDef, stringDef, uintDef}
+	defs := []filter.ParameterDefinition{publicKeyDef, stringDef, uintDef}
 	position := func(i int) *int { return &i }
 
 	t.Run("PublicKeyParameter", func(t *testing.T) {

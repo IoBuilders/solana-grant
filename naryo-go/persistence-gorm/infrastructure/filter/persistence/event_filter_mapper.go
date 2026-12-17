@@ -2,6 +2,7 @@ package filterpersistence
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/google/uuid"
 
@@ -56,7 +57,7 @@ func ToEventFilterDomain(persistence EventFilter) (*filter.EventFilter, error) {
 			return nil, err
 		}
 	} else if persistence.AnchorSpecification != nil {
-		parameters := make([]solana.ParameterDefinition, 0, len(persistence.AnchorSpecification.Parameters))
+		parameters := make([]filter.ParameterDefinition, 0, len(persistence.AnchorSpecification.Parameters))
 		for _, param := range persistence.AnchorSpecification.Parameters {
 			domainParameter, err := toParameterDefinitionDomain(param)
 			if err != nil {
@@ -111,14 +112,22 @@ func fromAnchorSpecificationDomain(domain solana.AnchorSpecification, filterID u
 	}
 }
 
-func fromParameterDefinitionDomain(domain solana.ParameterDefinition) ParameterDefinition {
+const (
+	enumParameterDefinitionType        = "ENUM"
+	enumVariantParameterDefinitionType = "ENUM_VARIANT"
+)
+
+func fromParameterDefinitionDomain(domain filter.ParameterDefinition) ParameterDefinition {
+	if enumDefinition, ok := domain.(solana.EnumParameterDefinition); ok {
+		return fromEnumParameterDefinitionDomain(enumDefinition)
+	}
 	parameterDefinition := ParameterDefinition{
 		Type:     domain.Type().String(),
 		Position: domain.Position(),
 	}
 	switch domain.Type() {
 	case parameter.TypeBytesFixed:
-		length := domain.(solana.BytesFixedParameterDefinition).ByteLength
+		length := domain.(filter.BytesFixedParameterDefinition).ByteLength
 		parameterDefinition.Length = &length
 	case parameter.TypeFloat:
 		length := domain.(solana.FloatParameterDefinition).BitSize
@@ -130,7 +139,7 @@ func fromParameterDefinitionDomain(domain solana.ParameterDefinition) ParameterD
 		length := domain.(solana.UintParameterDefinition).BitSize
 		parameterDefinition.Length = &length
 	case parameter.TypeArray:
-		domainParameterDefinition := domain.(solana.ArrayParameterDefinition)
+		domainParameterDefinition := domain.(filter.ArrayParameterDefinition)
 		parameterDefinition.Length = domainParameterDefinition.Length
 		inner := fromParameterDefinitionDomain(domainParameterDefinition.Element)
 		parameterDefinition.Inner = &inner
@@ -139,7 +148,7 @@ func fromParameterDefinitionDomain(domain solana.ParameterDefinition) ParameterD
 		inner := fromParameterDefinitionDomain(domainParameterDefinition.Inner)
 		parameterDefinition.Inner = &inner
 	case parameter.TypeStruct:
-		domainParameterDefinition := domain.(solana.StructParameterDefinition)
+		domainParameterDefinition := domain.(filter.StructParameterDefinition)
 		fields := make([]ParameterDefinition, 0, len(domainParameterDefinition.Fields))
 		for _, field := range domainParameterDefinition.Fields {
 			fields = append(fields, fromParameterDefinitionDomain(field))
@@ -147,22 +156,98 @@ func fromParameterDefinitionDomain(domain solana.ParameterDefinition) ParameterD
 		parameterDefinition.Fields = fields
 	case parameter.TypeString, parameter.TypeBool, parameter.TypeBytes, parameter.TypePublicKey:
 		// Do nothing
+	case parameter.TypeAddress:
+		// EVM-only: no Solana parameter definition has this type
 	}
 	return parameterDefinition
 }
 
-func toParameterDefinitionDomain(persistence ParameterDefinition) (solana.ParameterDefinition, error) {
+func fromEnumParameterDefinitionDomain(domain solana.EnumParameterDefinition) ParameterDefinition {
+	variants := make([]ParameterDefinition, 0, len(domain.Variants))
+	for index, fields := range domain.Variants {
+		variantFields := make([]ParameterDefinition, 0, len(fields))
+		for _, field := range fields {
+			variantFields = append(variantFields, fromParameterDefinitionDomain(field))
+		}
+		fieldCount := len(fields)
+		variants = append(variants, ParameterDefinition{
+			Type:     enumVariantParameterDefinitionType,
+			Position: index,
+			Length:   &fieldCount,
+			Fields:   variantFields,
+		})
+	}
+	variantCount := len(domain.Variants)
+	return ParameterDefinition{
+		Type:     enumParameterDefinitionType,
+		Position: domain.Position(),
+		Length:   &variantCount,
+		Fields:   variants,
+	}
+}
+
+func toEnumParameterDefinitionDomain(persistence ParameterDefinition) (filter.ParameterDefinition, error) {
+	if err := requireLoadedChildren(persistence); err != nil {
+		return nil, err
+	}
+	variantRows := sortedByPosition(persistence.Fields)
+	variants := make([][]filter.ParameterDefinition, 0, len(variantRows))
+	for index, variantRow := range variantRows {
+		if variantRow.Type != enumVariantParameterDefinitionType || variantRow.Position != index {
+			return nil, fmt.Errorf("enum parameter definition %s: expected variant %d, got %s at position %d", persistence.ID, index, variantRow.Type, variantRow.Position)
+		}
+		if err := requireLoadedChildren(variantRow); err != nil {
+			return nil, err
+		}
+		fieldRows := sortedByPosition(variantRow.Fields)
+		var fields []filter.ParameterDefinition
+		for _, fieldRow := range fieldRows {
+			field, err := toParameterDefinitionDomain(fieldRow)
+			if err != nil {
+				return nil, err
+			}
+			fields = append(fields, field)
+		}
+		variants = append(variants, fields)
+	}
+	return solana.NewEnumParameterDefinition(persistence.Position, variants)
+}
+
+func requireLoadedChildren(row ParameterDefinition) error {
+	if row.Length == nil || *row.Length != len(row.Fields) {
+		return fmt.Errorf("%s parameter definition %s: loaded %d child definitions, saved with %v (tree deeper than the preload depth?)", row.Type, row.ID, len(row.Fields), lengthString(row.Length))
+	}
+	return nil
+}
+
+func lengthString(length *int) string {
+	if length == nil {
+		return "none"
+	}
+	return fmt.Sprint(*length)
+}
+
+func sortedByPosition(rows []ParameterDefinition) []ParameterDefinition {
+	sorted := make([]ParameterDefinition, len(rows))
+	copy(sorted, rows)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
+	return sorted
+}
+
+func toParameterDefinitionDomain(persistence ParameterDefinition) (filter.ParameterDefinition, error) {
 	switch persistence.Type {
+	case enumParameterDefinitionType:
+		return toEnumParameterDefinitionDomain(persistence)
 	case parameter.TypeBool.String():
-		return solana.NewBoolParameterDefinition(persistence.Position)
+		return filter.NewBoolParameterDefinition(persistence.Position)
 	case parameter.TypeBytes.String():
-		return solana.NewBytesParameterDefinition(persistence.Position)
+		return filter.NewBytesParameterDefinition(persistence.Position)
 	case parameter.TypeString.String():
-		return solana.NewStringParameterDefinition(persistence.Position)
+		return filter.NewStringParameterDefinition(persistence.Position)
 	case parameter.TypePublicKey.String():
 		return solana.NewPublicKeyParameterDefinition(persistence.Position)
 	case parameter.TypeBytesFixed.String():
-		return solana.NewBytesFixedParameterDefinition(persistence.Position, *persistence.Length)
+		return filter.NewBytesFixedParameterDefinition(persistence.Position, *persistence.Length)
 	case parameter.TypeFloat.String():
 		return solana.NewFloatParameterDefinition(persistence.Position, *persistence.Length)
 	case parameter.TypeInt.String():
@@ -174,7 +259,7 @@ func toParameterDefinitionDomain(persistence ParameterDefinition) (solana.Parame
 		if err != nil {
 			return nil, err
 		}
-		return solana.NewArrayParameterDefinition(persistence.Position, inner, persistence.Length)
+		return filter.NewArrayParameterDefinition(persistence.Position, inner, persistence.Length)
 	case parameter.TypeOption.String():
 		inner, err := toParameterDefinitionDomain(*persistence.Inner)
 		if err != nil {
@@ -182,7 +267,7 @@ func toParameterDefinitionDomain(persistence ParameterDefinition) (solana.Parame
 		}
 		return solana.NewOptionParameterDefinition(persistence.Position, inner)
 	case parameter.TypeStruct.String():
-		fields := make([]solana.ParameterDefinition, 0, len(persistence.Fields))
+		fields := make([]filter.ParameterDefinition, 0, len(persistence.Fields))
 		for _, field := range persistence.Fields {
 			domainField, err := toParameterDefinitionDomain(field)
 			if err != nil {
@@ -190,7 +275,7 @@ func toParameterDefinitionDomain(persistence ParameterDefinition) (solana.Parame
 			}
 			fields = append(fields, domainField)
 		}
-		return solana.NewStructParameterDefinition(persistence.Position, fields)
+		return filter.NewStructParameterDefinition(persistence.Position, fields)
 	default:
 		return nil, fmt.Errorf("unknown parameter type: %s", persistence.Type)
 	}

@@ -74,14 +74,14 @@ func (s *scriptedBlockInteractor) next(method string) error {
 
 func (s *scriptedBlockInteractor) Type() interactor.Type { return interactor.TypeBlock }
 
-func (s *scriptedBlockInteractor) GetBlock(_ context.Context, slot uint64) (*block.SolanaBlock, error) {
+func (s *scriptedBlockInteractor) GetBlock(_ context.Context, slot uint64) (block.Block, error) {
 	if err := s.next(methodGetBlock); err != nil {
 		return nil, err
 	}
 	return &block.SolanaBlock{Slot: slot}, nil
 }
 
-func (s *scriptedBlockInteractor) GetSlot(_ context.Context) (uint64, error) {
+func (s *scriptedBlockInteractor) GetCurrentBlockNumber(_ context.Context) (uint64, error) {
 	if err := s.next(methodGetSlot); err != nil {
 		return 0, err
 	}
@@ -141,12 +141,12 @@ func TestRateLimitedBlockInteractor_Allowed_Calls_Through_With_The_Method_Name(t
 	f := newRateLimitedFixture(t, "", "", 0)
 	ctx := context.Background()
 
-	slot, err := f.interactor.GetSlot(ctx)
+	slot, err := f.interactor.GetCurrentBlockNumber(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, uint64(42), slot)
 	b, err := f.interactor.GetBlock(ctx, 7)
 	require.NoError(t, err)
-	assert.Equal(t, uint64(7), b.Slot)
+	assert.Equal(t, uint64(7), b.Number())
 	slots, err := f.interactor.GetBlocks(ctx, 1, 3)
 	require.NoError(t, err)
 	assert.Equal(t, []uint64{1, 3}, slots)
@@ -187,7 +187,7 @@ func TestRateLimitedBlockInteractor_Cancelled_While_Waiting(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := f.interactor.GetSlot(ctx)
+	_, err := f.interactor.GetCurrentBlockNumber(ctx)
 
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Zero(t, f.inner.calls["getSlot"])
@@ -200,7 +200,7 @@ func TestRateLimitedBlockInteractor_429_With_Seconds_Header_Waits_Until_Reset(t 
 	b, err := f.interactor.GetBlock(context.Background(), 7)
 
 	require.NoError(t, err)
-	assert.Equal(t, uint64(7), b.Slot)
+	assert.Equal(t, uint64(7), b.Number())
 	require.Len(t, f.limiter.notifyCalls, 1)
 	assert.Equal(t, "getBlock", f.limiter.notifyCalls[0].method)
 	require.NotNil(t, f.limiter.notifyCalls[0].resetAt)
@@ -214,7 +214,7 @@ func TestRateLimitedBlockInteractor_429_With_Unix_Timestamp_Header(t *testing.T)
 	reset := testNow.Add(30 * time.Second)
 	f.inner.errs = []error{tooManyRequests(methodGetSlot, http.Header{"X-Ratelimit-Reset": []string{strconv.FormatInt(reset.Unix(), 10)}})}
 
-	_, err := f.interactor.GetSlot(context.Background())
+	_, err := f.interactor.GetCurrentBlockNumber(context.Background())
 
 	require.NoError(t, err)
 	require.Len(t, f.limiter.notifyCalls, 1)

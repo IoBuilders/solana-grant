@@ -36,7 +36,7 @@ var rpcCommitmentCases = []struct {
 
 // TestRpcCommitmentCases_CoverAllCommitments guards rpcCommitmentCases, so a
 // newly added common.Commitment can't go untested by the per-level
-// GetBlock/GetSlot cases.
+// GetBlock/GetCurrentBlockNumber cases.
 func TestRpcCommitmentCases_CoverAllCommitments(t *testing.T) {
 	covered := make([]common.Commitment, 0, len(rpcCommitmentCases))
 	for _, tc := range rpcCommitmentCases {
@@ -125,7 +125,7 @@ func TestNewSolanaRpcBlockInteractor(t *testing.T) {
 	})
 }
 
-func TestSolanaRpcBlockInteractor_GetSlot(t *testing.T) {
+func TestSolanaRpcBlockInteractor_GetCurrentBlockNumber(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		var capturedBody map[string]any
 		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +134,7 @@ func TestSolanaRpcBlockInteractor_GetSlot(t *testing.T) {
 		})
 
 		i := newTestInteractor(t, server.URL)
-		slot, err := i.GetSlot(context.Background())
+		slot, err := i.GetCurrentBlockNumber(context.Background())
 		require.NoError(t, err)
 		assert.Equal(t, uint64(123456789), slot)
 
@@ -156,7 +156,7 @@ func TestSolanaRpcBlockInteractor_GetSlot(t *testing.T) {
 				})
 
 				i := newTestInteractorWithCommitment(t, server.URL, tc.commitment)
-				_, err := i.GetSlot(context.Background())
+				_, err := i.GetCurrentBlockNumber(context.Background())
 				require.NoError(t, err)
 
 				params, ok := capturedBody["params"].([]any)
@@ -175,7 +175,7 @@ func TestSolanaRpcBlockInteractor_GetSlot(t *testing.T) {
 		})
 
 		i := newTestInteractor(t, server.URL)
-		_, err := i.GetSlot(context.Background())
+		_, err := i.GetCurrentBlockNumber(context.Background())
 		assert.Error(t, err)
 	})
 
@@ -190,7 +190,7 @@ func TestSolanaRpcBlockInteractor_GetSlot(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := i.GetSlot(ctx)
+		_, err := i.GetCurrentBlockNumber(ctx)
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 }
@@ -254,8 +254,10 @@ func TestSolanaRpcBlockInteractor_GetBlock(t *testing.T) {
 		})
 
 		i := newTestInteractor(t, server.URL)
-		b, err := i.GetBlock(context.Background(), 42)
+		got, err := i.GetBlock(context.Background(), 42)
 		require.NoError(t, err)
+		require.IsType(t, &block.SolanaBlock{}, got)
+		b := got.(*block.SolanaBlock)
 		require.NotNil(t, b)
 
 		assert.Equal(t, "getBlock", capturedBody["method"])
@@ -300,6 +302,34 @@ func TestSolanaRpcBlockInteractor_GetBlock(t *testing.T) {
 		assert.Equal(t, "sig3", tx2.Signature)
 		require.NotNil(t, tx2.Err)
 		assert.JSONEq(t, `{"InstructionError": [0, "Custom"]}`, *tx2.Err)
+	})
+
+	t.Run("MappingErrorReturnsNilInterface", func(t *testing.T) {
+		// programIdIndex 5 is out of range, so mapping the block fails
+		const blockJSON = `{
+			"blockhash": "hash",
+			"transactions": [
+				{
+					"meta": {"err": null, "logMessages": []},
+					"transaction": {
+						"signatures": ["sig1"],
+						"message": {
+							"accountKeys": ["acct1"],
+							"instructions": [{"programIdIndex": 5, "accounts": [], "data": ""}]
+						}
+					}
+				}
+			]
+		}`
+		server := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write(jsonRPCResult(blockJSON))
+		})
+
+		b, err := newTestInteractor(t, server.URL).GetBlock(context.Background(), 42)
+
+		require.Error(t, err)
+		// assert.Nil would also accept a nil *block.SolanaBlock wrapped in the interface
+		assert.True(t, b == nil, "GetBlock must return an untyped nil block.Block on error, got %#v", b)
 	})
 
 	t.Run("ConfiguredCommitment", func(t *testing.T) {
@@ -471,7 +501,7 @@ func TestSolanaRpcBlockInteractor_TooManyRequests(t *testing.T) {
 				_, _ = w.Write(tt.body)
 			})
 
-			_, err := newTestInteractor(t, server.URL).GetSlot(context.Background())
+			_, err := newTestInteractor(t, server.URL).GetCurrentBlockNumber(context.Background())
 
 			tooMany, ok := errors.AsType[*TooManyRequestsError](err)
 			require.True(t, ok, "got %v", err)
@@ -501,7 +531,7 @@ func TestSolanaRpcBlockInteractor_TooManyRequests_ReusesTheConnection(t *testing
 	rpcInteractor := newTestInteractor(t, server.URL)
 
 	for range 3 {
-		_, err := rpcInteractor.GetSlot(context.Background())
+		_, err := rpcInteractor.GetCurrentBlockNumber(context.Background())
 		_, ok := errors.AsType[*TooManyRequestsError](err)
 		require.True(t, ok, "got %v", err)
 	}

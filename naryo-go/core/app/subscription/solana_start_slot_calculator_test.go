@@ -40,11 +40,11 @@ type fakeBlockInteractor struct {
 
 func (i *fakeBlockInteractor) Type() interactor.Type { return interactor.TypeBlock }
 
-func (i *fakeBlockInteractor) GetBlock(context.Context, uint64) (*block.SolanaBlock, error) {
+func (i *fakeBlockInteractor) GetBlock(context.Context, uint64) (block.Block, error) {
 	return nil, nil
 }
 
-func (i *fakeBlockInteractor) GetSlot(context.Context) (uint64, error) {
+func (i *fakeBlockInteractor) GetCurrentBlockNumber(context.Context) (uint64, error) {
 	if i.slotErr != nil {
 		return 0, i.slotErr
 	}
@@ -130,10 +130,10 @@ func TestSolanaStartSlotCalculator_GetStartSlot_NoStoredSlot_UsesInteractorSlot(
 	assert.Equal(t, uint64(123), slot)
 }
 
-func TestSolanaStartSlotCalculator_GetStartSlot_NoStoredSlot_UsesInitialSlot(t *testing.T) {
+func TestSolanaStartSlotCalculator_GetStartSlot_NoStoredSlot_UsesInitialCursor(t *testing.T) {
 	store := &fakeLatestBlockStore{}
 
-	n := &node.Node{ID: uuid.New(), Subscription: node.SubscriptionConfiguration{InitialSlot: 5}}
+	n := &node.Node{ID: uuid.New(), Subscription: node.SubscriptionConfiguration{InitialCursor: 5}}
 	c := NewSolanaStartSlotCalculator(n, &fakeBlockInteractor{slot: 123}, store)
 
 	slot, err := c.GetStartSlot(context.Background())

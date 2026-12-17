@@ -12,11 +12,14 @@ import (
 // dispatcher used before the codec existed, so events already in the outbox
 // still decode.
 const (
-	TypeSlot           = "event.SlotEvent"
-	TypeBlock          = "event.SolanaBlockEvent"
-	TypeTransaction    = "event.SolanaTransactionEvent"
-	TypeRawTransaction = "event.SolanaRawTransactionEvent"
-	TypeContract       = "event.SolanaContractEvent"
+	TypeSolanaSlot           = "event.SlotEvent"
+	TypeSolanaBlock          = "event.SolanaBlockEvent"
+	TypeSolanaTransaction    = "event.SolanaTransactionEvent"
+	TypeSolanaRawTransaction = "event.SolanaRawTransactionEvent"
+	TypeSolanaContract       = "event.SolanaContractEvent"
+	TypeEvmBlock             = "event.EvmBlockEvent"
+	TypeEvmTransaction       = "event.EvmTransactionEvent"
+	TypeEvmContract          = "event.EvmContractEvent"
 )
 
 // JSONCodec encodes events as JSON types of its own and rebuilds them with their domain
@@ -34,19 +37,29 @@ func (JSONCodec) Encode(e event.Event) (string, []byte, error) {
 	)
 	switch ev := e.(type) {
 	case event.SlotEvent:
-		eventType, j = TypeSlot, fromSlotEvent(ev)
+		eventType, j = TypeSolanaSlot, fromSlotEvent(ev)
 	case event.SolanaBlockEvent:
-		eventType, j = TypeBlock, fromBlockEvent(ev)
+		eventType, j = TypeSolanaBlock, fromBlockEvent(ev)
 	case event.SolanaTransactionEvent:
-		eventType, j = TypeTransaction, fromTransaction(ev.SolanaTransaction)
+		eventType, j = TypeSolanaTransaction, fromTransaction(ev.SolanaTransaction)
 	case event.SolanaRawTransactionEvent:
-		eventType, j = TypeRawTransaction, fromTransaction(ev.SolanaTransaction)
+		eventType, j = TypeSolanaRawTransaction, fromTransaction(ev.SolanaTransaction)
 	case event.SolanaContractEvent:
 		contract, err := fromContractEvent(ev)
 		if err != nil {
-			return "", nil, fmt.Errorf("encoding %s: %w", TypeContract, err)
+			return "", nil, fmt.Errorf("encoding %s: %w", TypeSolanaContract, err)
 		}
-		eventType, j = TypeContract, contract
+		eventType, j = TypeSolanaContract, contract
+	case event.EvmBlockEvent:
+		eventType, j = TypeEvmBlock, fromEvmBlockEvent(ev)
+	case event.EvmTransactionEvent:
+		eventType, j = TypeEvmTransaction, fromEvmTransaction(ev.EvmTransaction)
+	case event.EvmContractEvent:
+		contract, err := fromEvmContractEvent(ev)
+		if err != nil {
+			return "", nil, fmt.Errorf("encoding %s: %w", TypeEvmContract, err)
+		}
+		eventType, j = TypeEvmContract, contract
 	default:
 		return "", nil, fmt.Errorf("unsupported event %T", e)
 	}
@@ -60,11 +73,11 @@ func (JSONCodec) Encode(e event.Event) (string, []byte, error) {
 
 func (JSONCodec) Decode(eventType string, payload []byte) (event.Event, error) {
 	switch eventType {
-	case TypeSlot:
+	case TypeSolanaSlot:
 		return decode(eventType, payload, slotEventJSON.toDomain)
-	case TypeBlock:
+	case TypeSolanaBlock:
 		return decode(eventType, payload, blockEventJSON.toDomain)
-	case TypeTransaction:
+	case TypeSolanaTransaction:
 		return decode(eventType, payload, func(j transactionJSON) (event.Event, error) {
 			tx, err := j.toDomain()
 			if err != nil {
@@ -72,7 +85,7 @@ func (JSONCodec) Decode(eventType string, payload []byte) (event.Event, error) {
 			}
 			return tx.ToSolanaTransactionEvent(), nil
 		})
-	case TypeRawTransaction:
+	case TypeSolanaRawTransaction:
 		return decode(eventType, payload, func(j transactionJSON) (event.Event, error) {
 			tx, err := j.toDomain()
 			if err != nil {
@@ -80,8 +93,20 @@ func (JSONCodec) Decode(eventType string, payload []byte) (event.Event, error) {
 			}
 			return tx.ToSolanaRawTransactionEvent(), nil
 		})
-	case TypeContract:
+	case TypeSolanaContract:
 		return decode(eventType, payload, contractEventJSON.toDomain)
+	case TypeEvmBlock:
+		return decode(eventType, payload, evmBlockEventJSON.toDomain)
+	case TypeEvmTransaction:
+		return decode(eventType, payload, func(j evmTransactionJSON) (event.Event, error) {
+			tx, err := j.toDomain()
+			if err != nil {
+				return nil, err
+			}
+			return tx.ToEvmTransactionEvent(), nil
+		})
+	case TypeEvmContract:
+		return decode(eventType, payload, evmContractEventJSON.toDomain)
 	default:
 		return nil, fmt.Errorf("unknown event type: %s", eventType)
 	}

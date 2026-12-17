@@ -67,15 +67,15 @@ func (r *RateLimitedBlockInteractor) Type() interactor.Type {
 	return r.inner.Type()
 }
 
-func (r *RateLimitedBlockInteractor) GetBlock(ctx context.Context, slot uint64) (*block.SolanaBlock, error) {
-	return callLimited(ctx, r, methodGetBlock, func() (*block.SolanaBlock, error) {
+func (r *RateLimitedBlockInteractor) GetBlock(ctx context.Context, slot uint64) (block.Block, error) {
+	return callLimited(ctx, r, methodGetBlock, func() (block.Block, error) {
 		return r.inner.GetBlock(ctx, slot)
 	})
 }
 
-func (r *RateLimitedBlockInteractor) GetSlot(ctx context.Context) (uint64, error) {
+func (r *RateLimitedBlockInteractor) GetCurrentBlockNumber(ctx context.Context) (uint64, error) {
 	return callLimited(ctx, r, methodGetSlot, func() (uint64, error) {
-		return r.inner.GetSlot(ctx)
+		return r.inner.GetCurrentBlockNumber(ctx)
 	})
 }
 

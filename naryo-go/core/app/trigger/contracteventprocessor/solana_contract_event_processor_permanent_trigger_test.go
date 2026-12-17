@@ -197,7 +197,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_MatchesDecodesAndDispatche
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -235,7 +235,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_FailedTransaction_DoesNotD
 	require.NoError(t, err)
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -257,7 +257,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_StampsConfiguredCommitment
 			})
 			blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-			f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+			f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 			filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 			dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 			dispatcher := &fakeDispatcher{}
@@ -306,7 +306,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_AnchorAccountAddressMismat
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -327,7 +327,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_AnchorNilAccountAddress_Ma
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecificationAnyAccount(t))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecificationAnyAccount(t))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -345,7 +345,7 @@ func mustAnchorSpecificationAddressParameter(t *testing.T, accountAddress *strin
 	definition, err := solana.NewPublicKeyParameterDefinition(position)
 	require.NoError(t, err)
 	spec, err := solana.NewAnchorSpecification(
-		solana.AnchorSourceEmitCPI, accountAddress, &position, "Issued", []solana.ParameterDefinition{definition},
+		solana.AnchorSourceEmitCPI, accountAddress, &position, "Issued", []filter.ParameterDefinition{definition},
 	)
 	require.NoError(t, err)
 	return spec
@@ -358,7 +358,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_AnchorAddressParameter(t *
 		require.NoError(t, err)
 		return []parameter.ContractEventParameter{p}
 	}
-	boolean, err := parameter.NewSolanaBoolParameter(0, true)
+	boolean, err := parameter.NewBoolParameter(0, true)
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -408,7 +408,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_AnchorAddressParameter(t *
 				{ProgramID: "prog-a", Accounts: tt.accounts, Inner: true},
 			})
 			blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
-			f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecificationAddressParameter(t, tt.accountAddress, 0))
+			f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecificationAddressParameter(t, tt.accountAddress, 0))
 			dec := &fakeDecoder{parameters: tt.decoded}
 			dispatcher := &fakeDispatcher{}
 			trg := NewSolanaContractEventProcessorPermanentTrigger(
@@ -433,7 +433,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_SplNativeMintAddressMatch_
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustSplNativeSpecification(t, "mint-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustSplNativeSpecification(t, "mint-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 
@@ -452,7 +452,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_SplNativeMintAddressMismat
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustSplNativeSpecification(t, "mint-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustSplNativeSpecification(t, "mint-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 
@@ -469,7 +469,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_NoMatch_DoesNotDispatch(t 
 	tx := mustSolanaTransaction(t, nodeID, "sig", []event.InstructionData{{ProgramID: "prog-a", Accounts: []string{"acc-1"}}})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: nil} // nil == no match
 	dispatcher := &fakeDispatcher{}
@@ -491,7 +491,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_DecodeError_ReturnsError(t
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	decodeErr := errors.New("decode failed")
 	dec := &fakeDecoder{err: decodeErr}
@@ -544,7 +544,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_IgnoresFiltersFromOtherNod
 	tx := mustSolanaTransaction(t, nodeID, "sig", []event.InstructionData{{ProgramID: "prog-a", Accounts: []string{"acc-1"}}})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	otherNodeFilter := mustEventFilter(t, otherNodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	otherNodeFilter := mustEventFilter(t, otherNodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{otherNodeFilter, stubFilter{nodeID: nodeID}}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 
@@ -582,7 +582,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_MatchesDeco
 		{ProgramID: "prog-a", Data: []byte{1, 2, 3}, Accounts: []string{"acc-1"}},
 	}, nil)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -613,11 +613,11 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_MatchesDeco
 func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_EveryMatchingInstructionIsDispatched(t *testing.T) {
 	nodeID := uuid.New()
 	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig", []event.InstructionData{
-		{ProgramID: "prog-a", Accounts: []string{"acc-1"}},
-		{ProgramID: "prog-b", Accounts: []string{"acc-1"}, Inner: true},
+		{ProgramID: "prog-a", Data: []byte{1}, Accounts: []string{"acc-1"}},
+		{ProgramID: "prog-a", Data: []byte{2}, Accounts: []string{"acc-1"}, Inner: true},
 	}, nil)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -627,8 +627,9 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_EveryMatchi
 	require.NoError(t, trg.Process(context.Background(), rawTx))
 
 	require.Len(t, dispatcher.dispatched, 2)
-	assert.Equal(t, "prog-a", dispatcher.dispatched[0].(event.SolanaContractEvent).ProgramID())
-	assert.Equal(t, "prog-b", dispatcher.dispatched[1].(event.SolanaContractEvent).ProgramID())
+	require.Len(t, dec.calls, 2)
+	assert.Equal(t, []byte{1}, dec.calls[0].raw.Data)
+	assert.Equal(t, []byte{2}, dec.calls[1].raw.Data)
 }
 
 func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_FailedTransaction_DoesNotDecodeOrDispatch(t *testing.T) {
@@ -638,7 +639,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_FailedTrans
 		{ProgramID: "prog-a", Data: []byte{1, 2, 3}, Accounts: []string{"acc-1"}},
 	}, &errMsg)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -678,7 +679,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_AccountAddr
 		{ProgramID: "prog-a", Accounts: []string{"acc-other"}},
 	}, nil)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 	dispatcher := &fakeDispatcher{}
@@ -695,7 +696,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_NoMatch_Doe
 	nodeID := uuid.New()
 	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig", []event.InstructionData{{ProgramID: "prog-a", Accounts: []string{"acc-1"}}}, nil)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{parameters: nil} // nil == no match
 	dispatcher := &fakeDispatcher{}
@@ -715,7 +716,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_DecodeError
 		{ProgramID: "prog-a", Accounts: []string{"acc-1"}},
 	}, nil)
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	decodeErr := errors.New("decode failed")
 	dec := &fakeDecoder{err: decodeErr}
@@ -751,7 +752,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_RawTransaction_IgnoresFilt
 	otherNodeID := uuid.New()
 	rawTx := mustSolanaRawTransactionEvent(t, nodeID, "sig", []event.InstructionData{{ProgramID: "prog-a", Accounts: []string{"acc-1"}}}, nil)
 
-	otherNodeFilter := mustEventFilter(t, otherNodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	otherNodeFilter := mustEventFilter(t, otherNodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{otherNodeFilter, stubFilter{nodeID: nodeID}}}
 	dec := &fakeDecoder{parameters: []parameter.ContractEventParameter{}}
 
@@ -784,7 +785,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_UntrustedEvent_LogsWarning
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{err: domainerrors.NewUntrustedEventError("prog-a", "not an inner instruction")}
 	dispatcher := &fakeDispatcher{}
@@ -810,7 +811,7 @@ func TestSolanaBlockProcessorPermanentTrigger_Process_ForwardsInnerFlag(t *testi
 	})
 	blockEvent := mustSolanaBlockEvent(t, nodeID, []event.SolanaTransaction{tx})
 
-	f := mustEventFilter(t, nodeID, filter.ScopeGlobal, nil, mustAnchorSpecification(t, "acc-1"))
+	f := mustEventFilter(t, nodeID, filter.ScopeContract, contractAddress("prog-a"), mustAnchorSpecification(t, "acc-1"))
 	filterManager := &fakeFilterConfigurationManager{filters: []filter.Filter{f}}
 	dec := &fakeDecoder{}
 	helper := NewContractEventDispatcherHelper(&fakeDispatcher{})

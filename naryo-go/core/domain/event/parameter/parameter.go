@@ -1,9 +1,9 @@
 package parameter
 
 // ContractEventParameter is a single decoded argument of a contract event.
-// Each chain provides its own set of concrete implementations (e.g.
-// Solana's Solana*Parameter types), since the available value shapes and
-// metadata differ per chain.
+// The shapes every chain shares have a chain-agnostic implementation (e.g.
+// BoolParameter, ArrayParameter); the ones that differ per chain have a
+// chain-prefixed one (e.g. SolanaIntParameter, EvmIntParameter).
 type ContractEventParameter interface {
 	Type() Type
 	Position() int

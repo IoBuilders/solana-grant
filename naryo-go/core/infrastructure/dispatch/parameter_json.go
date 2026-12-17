@@ -9,20 +9,31 @@ import (
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/event/parameter"
 )
 
+// The JSON types of EvmIntParameter and EvmUintParameter. Their domain
+// types are INT and UINT, like SolanaIntParameter's and SolanaUintParameter's,
+// so they get JSON types of their own to be rebuilt as the right
+// implementation.
+const (
+	evmIntJSONType  = "EVM_INT"
+	evmUintJSONType = "EVM_UINT"
+)
+
 // parameterJSON carries one ContractEventParameter. Type says which
-// implementation to rebuild and how Value is encoded:
+// implementation to rebuild and how Value is encoded. It is the parameter's
+// domain type, except for EVM integers, which use evmIntJSONType and
+// evmUintJSONType:
 //
 //   - BOOL: a JSON boolean
-//   - INT, UINT: the decimal integer as a string, since it may not fit a
-//     JSON number (up to 128 bits)
+//   - INT, UINT, EVM_INT, EVM_UINT: the decimal integer as a string, since
+//     it may not fit a JSON number (up to 128 bits on Solana, 256 on EVM)
 //   - FLOAT: the number as a string, since JSON has no NaN or infinities
-//   - STRING, PUBLIC_KEY: a JSON string
+//   - STRING, PUBLIC_KEY, ADDRESS: a JSON string
 //   - BYTES, BYTES_FIXED: the bytes in base64
 //   - ARRAY, STRUCT: an array of parameterJSON
 //   - OPTION: a parameterJSON, or null when the option is None
 //
-// BitSize is only set for INT, UINT and FLOAT, and ByteLength for
-// BYTES_FIXED; they are 0 for every other type.
+// BitSize is only set for INT, UINT, EVM_INT, EVM_UINT and FLOAT, and
+// ByteLength for BYTES_FIXED; they are 0 for every other type.
 type parameterJSON struct {
 	Type       string          `json:"type"`
 	Position   int             `json:"position"`
@@ -47,20 +58,25 @@ func fromParameter(p parameter.ContractEventParameter) (parameterJSON, error) {
 	j := parameterJSON{Type: p.Type().String(), Position: p.Position()}
 	var value any
 	switch v := p.(type) {
-	case parameter.SolanaBoolParameter,
-		parameter.SolanaStringParameter,
+	case parameter.BoolParameter,
+		parameter.StringParameter,
 		parameter.SolanaPublicKeyParameter,
-		parameter.SolanaBytesParameter:
+		parameter.EvmAddressParameter,
+		parameter.BytesParameter:
 		value = p.Value()
 	case parameter.SolanaUintParameter:
 		value, j.BitSize = v.Value().(*big.Int).String(), v.BitSize
 	case parameter.SolanaIntParameter:
 		value, j.BitSize = v.Value().(*big.Int).String(), v.BitSize
+	case parameter.EvmUintParameter:
+		j.Type, value, j.BitSize = evmUintJSONType, v.Value().(*big.Int).String(), v.BitSize
+	case parameter.EvmIntParameter:
+		j.Type, value, j.BitSize = evmIntJSONType, v.Value().(*big.Int).String(), v.BitSize
 	case parameter.SolanaFloatParameter:
 		value, j.BitSize = strconv.FormatFloat(v.Value().(float64), 'g', -1, 64), v.BitSize
-	case parameter.SolanaBytesFixedParameter:
+	case parameter.BytesFixedParameter:
 		value, j.ByteLength = v.Value(), v.ByteLength
-	case parameter.SolanaArrayParameter, parameter.SolanaStructParameter:
+	case parameter.ArrayParameter, parameter.StructParameter:
 		nested, err := fromParameters(p.Value().([]parameter.ContractEventParameter))
 		if err != nil {
 			return parameterJSON{}, err
@@ -107,13 +123,27 @@ func (j parameterJSON) toDomain() (parameter.ContractEventParameter, error) {
 }
 
 func (j parameterJSON) rebuild() (parameter.ContractEventParameter, error) {
+	switch j.Type {
+	case evmUintJSONType:
+		value, err := j.bigIntValue()
+		if err != nil {
+			return nil, err
+		}
+		return parameter.NewEvmUintParameter(j.Position, value, j.BitSize)
+	case evmIntJSONType:
+		value, err := j.bigIntValue()
+		if err != nil {
+			return nil, err
+		}
+		return parameter.NewEvmIntParameter(j.Position, value, j.BitSize)
+	}
 	switch t := parameter.Type(j.Type); t {
 	case parameter.TypeBool:
 		var value bool
 		if err := json.Unmarshal(j.Value, &value); err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaBoolParameter(j.Position, value)
+		return parameter.NewBoolParameter(j.Position, value)
 	case parameter.TypeUint:
 		value, err := j.bigIntValue()
 		if err != nil {
@@ -141,37 +171,43 @@ func (j parameterJSON) rebuild() (parameter.ContractEventParameter, error) {
 		if err := json.Unmarshal(j.Value, &value); err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaStringParameter(j.Position, value)
+		return parameter.NewStringParameter(j.Position, value)
 	case parameter.TypePublicKey:
 		var value string
 		if err := json.Unmarshal(j.Value, &value); err != nil {
 			return nil, err
 		}
 		return parameter.NewSolanaPublicKeyParameter(j.Position, value)
+	case parameter.TypeAddress:
+		var value string
+		if err := json.Unmarshal(j.Value, &value); err != nil {
+			return nil, err
+		}
+		return parameter.NewEvmAddressParameter(j.Position, value)
 	case parameter.TypeBytes:
 		var value []byte
 		if err := json.Unmarshal(j.Value, &value); err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaBytesParameter(j.Position, value)
+		return parameter.NewBytesParameter(j.Position, value)
 	case parameter.TypeBytesFixed:
 		var value []byte
 		if err := json.Unmarshal(j.Value, &value); err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaBytesFixedParameter(j.Position, value, j.ByteLength)
+		return parameter.NewBytesFixedParameter(j.Position, value, j.ByteLength)
 	case parameter.TypeArray:
 		value, err := j.nestedValues()
 		if err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaArrayParameter(j.Position, value)
+		return parameter.NewArrayParameter(j.Position, value)
 	case parameter.TypeStruct:
 		value, err := j.nestedValues()
 		if err != nil {
 			return nil, err
 		}
-		return parameter.NewSolanaStructParameter(j.Position, value)
+		return parameter.NewStructParameter(j.Position, value)
 	case parameter.TypeOption:
 		var nested *parameterJSON
 		if err := json.Unmarshal(j.Value, &nested); err != nil {

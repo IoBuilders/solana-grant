@@ -112,7 +112,7 @@ func TestSubscriptionConfiguration_New(t *testing.T) {
 		subscription, err := NewSubscriptionConfiguration(NewPubSubBlockSubscriptionMethodConfiguration(), 123, false)
 		assert.NoError(t, err)
 		assert.Equal(t, SubscriptionMethodPubSub, subscription.MethodConfiguration.Method())
-		assert.Equal(t, uint64(123), subscription.InitialSlot)
+		assert.Equal(t, uint64(123), subscription.InitialCursor)
 	})
 
 	t.Run("NilMethodConfiguration", func(t *testing.T) {

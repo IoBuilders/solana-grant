@@ -146,7 +146,7 @@ func TestLoadConfig_AllProperties_ParsedCorrectly(t *testing.T) {
 	assert.Equal(t, "WS", cfg.Nodes[0].Connection.Type)
 	assert.Equal(t, "ws://localhost:8900", cfg.Nodes[0].Connection.Endpoint.URL)
 	assert.Equal(t, "PUBSUB", cfg.Nodes[0].Subscription.Method)
-	assert.Equal(t, uint64(100), cfg.Nodes[0].Subscription.InitialSlot)
+	assert.Equal(t, uint64(100), cfg.Nodes[0].Subscription.InitialCursor)
 	assert.Nil(t, cfg.Nodes[0].BackfillRpc)
 
 	// nodes[1].backfillRpc
@@ -204,7 +204,9 @@ func TestLoadConfig_AllProperties_ParsedCorrectly(t *testing.T) {
 	assert.Equal(t, "mintTo", dynamicFilters[1].Specification.Instruction)
 	require.NotNil(t, dynamicFilters[1].Specification.MintAddressPosition)
 	assert.Equal(t, 1, *dynamicFilters[1].Specification.MintAddressPosition)
-	assert.Nil(t, dynamicFilters[1].ContractAddress)
+	assert.Equal(t, "CONTRACT", dynamicFilters[1].Scope)
+	require.NotNil(t, dynamicFilters[1].ContractAddress)
+	assert.Equal(t, "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", *dynamicFilters[1].ContractAddress)
 	assert.Equal(t, "TRANSACTION", dynamicFilters[2].Type)
 	assert.Equal(t, "ADDRESSES", dynamicFilters[2].IdentifierType)
 	assert.Equal(t, []int{1}, dynamicFilters[2].ValuePositions)

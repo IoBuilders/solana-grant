@@ -12,6 +12,7 @@ import (
 
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/decoder"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/domainerrors"
+	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter"
 	"gitlab.com/iobuilders/projects/eng/iob-core/naryo-go/core/domain/filter/solana"
 )
 
@@ -23,7 +24,7 @@ func discriminator(t *testing.T, namespace, name string) []byte {
 	return sum[:8]
 }
 
-func mustAnchorSpec(t *testing.T, source solana.AnchorSource, eventName string, params []solana.ParameterDefinition) solana.AnchorSpecification {
+func mustAnchorSpec(t *testing.T, source solana.AnchorSource, eventName string, params []filter.ParameterDefinition) solana.AnchorSpecification {
 	t.Helper()
 	accountAddress := "SomeAccount"
 	spec, err := solana.NewAnchorSpecification(source, &accountAddress, nil, eventName, params)
@@ -172,7 +173,7 @@ func TestAnchorDecoder_Decode(t *testing.T) {
 	t.Run("DiscriminatorMatchesButBufferUnderflows", func(t *testing.T) {
 		uintDef, err := solana.NewUintParameterDefinition(0, 64)
 		require.NoError(t, err)
-		spec := mustAnchorSpec(t, solana.AnchorSourceEmitCPI, "Transfer", []solana.ParameterDefinition{uintDef})
+		spec := mustAnchorSpec(t, solana.AnchorSourceEmitCPI, "Transfer", []filter.ParameterDefinition{uintDef})
 		data := append([]byte{}, anchorEventCPISentinel[:]...)
 		data = append(data, discriminator(t, "event", "Transfer")...)
 		data = append(data, 0x01, 0x02) // only 2 of the required 8 bytes

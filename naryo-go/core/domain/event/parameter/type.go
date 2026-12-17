@@ -12,6 +12,7 @@ const (
 	TypeBytes      Type = "BYTES"
 	TypeBytesFixed Type = "BYTES_FIXED"
 	TypePublicKey  Type = "PUBLIC_KEY"
+	TypeAddress    Type = "ADDRESS"
 	TypeArray      Type = "ARRAY"
 	TypeStruct     Type = "STRUCT"
 	TypeOption     Type = "OPTION"
@@ -20,7 +21,7 @@ const (
 func (t Type) IsValid() bool {
 	switch t {
 	case TypeBool, TypeInt, TypeUint, TypeFloat, TypeString, TypeBytes, TypeBytesFixed,
-		TypePublicKey, TypeArray, TypeStruct, TypeOption:
+		TypePublicKey, TypeAddress, TypeArray, TypeStruct, TypeOption:
 		return true
 	}
 	return false

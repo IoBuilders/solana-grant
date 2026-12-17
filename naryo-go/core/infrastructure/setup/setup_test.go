@@ -48,7 +48,7 @@ const allPropertiesYaml = `naryo:
           multiplier: 2.0
       subscription:
         method: "PUBSUB"
-        initialSlot: 100
+        initialCursor: 100
         interval: 1s
 
   broadcasting:
